@@ -1,4 +1,8 @@
 import { useAuthStore } from '../store/auth';
+import PaymentPhoneInput, {
+  requiresPaymentPhone,
+  isValidPaymentPhone,
+} from '@/components/PaymentPhoneInput';
 import { getLocalizedApiErrorMessage } from '../utils/api-error-display';
 import { uiLocale } from '@/utils/uiLocale';
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
@@ -37,6 +41,12 @@ import { useCurrency } from '../hooks/useCurrency';
 import { usePlatform, useHaptic } from '@/platform';
 import { openPaymentUrl } from '../utils/openPaymentUrl';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
+import { TariffChoicePrompt } from '@/components/subscription/TariffChoicePrompt';
+import {
+  tariffChoiceFromError,
+  type AccountTariffChoiceAnswer,
+  type TariffChoiceSubscription,
+} from '@/utils/tariffChoice';
 import {
   SparklesIcon,
   GiftIcon,
@@ -427,6 +437,12 @@ function BuyTabContent({
   const effectiveReceiptEmail = receiptEmail ?? accountReceiptEmail;
   const [selectedMethod, setSelectedMethod] = useState<string | null>(null);
   const [selectedSubOption, setSelectedSubOption] = useState<string | null>(null);
+  const [paymentPhone, setPaymentPhone] = useState('');
+  const needsPaymentPhone =
+    paymentMode === 'gateway' && requiresPaymentPhone(selectedMethod, selectedSubOption);
+  useEffect(() => {
+    setPaymentPhone('');
+  }, [selectedMethod, selectedSubOption, paymentMode]);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Тариф и период выбираются ОДНИМ эффектом: отмеченные оператором выгодными,
@@ -481,12 +497,22 @@ function BuyTabContent({
 
   // Validation
   const canSubmit = useMemo(() => {
+    if (needsPaymentPhone && !isValidPaymentPhone(paymentPhone)) return false;
     if (!selectedTariffId || !selectedPeriodDays) return false;
     if (paymentMode === 'gateway' && !selectedMethod) return false;
     if (insufficientBalance) return false;
     if (paymentMode === 'gateway' && selectedMethod?.startsWith('yookassa') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(effectiveReceiptEmail.trim())) return false;
     return true;
-  }, [selectedTariffId, selectedPeriodDays, paymentMode, selectedMethod, insufficientBalance, effectiveReceiptEmail]);
+  }, [
+    selectedTariffId,
+    selectedPeriodDays,
+    paymentMode,
+    selectedMethod,
+    insufficientBalance,
+	effectiveReceiptEmail,
+    needsPaymentPhone,
+    paymentPhone,
+  ]);
 
   // Purchase mutation
   const purchaseMutation = useMutation({
@@ -556,6 +582,7 @@ function BuyTabContent({
       payment_mode: paymentMode,
       payment_method: paymentMethod,
       receipt_email: paymentMethod?.startsWith('yookassa') ? effectiveReceiptEmail.trim() : undefined,
+      ...(needsPaymentPhone ? { payment_phone: paymentPhone.trim() } : {}),
     };
 
     purchaseMutation.mutate(data);
@@ -703,6 +730,7 @@ function BuyTabContent({
           <input className="input w-full" type="email" required maxLength={254} value={effectiveReceiptEmail} onChange={(e) => setReceiptEmail(e.target.value)} />
         </label>
       )}
+      {needsPaymentPhone && <PaymentPhoneInput value={paymentPhone} onChange={setPaymentPhone} />}
 
       {/* Summary / Balance info */}
       {paymentMode === 'balance' && (
@@ -786,6 +814,11 @@ function ActivateTabContent({ initialCode }: { initialCode?: string | null }) {
     if (initialCode) setCode(initialCode);
   }, [initialCode]);
   const [activateError, setActivateError] = useState<string | null>(null);
+  // Мультитариф: тариф подарка уже есть — куда активировать.
+  const [tariffChoice, setTariffChoice] = useState<{
+    giftCode: string;
+    subscriptions: TariffChoiceSubscription[];
+  } | null>(null);
   const [scanning, setScanning] = useState(false);
   const scannerRef = useRef<Html5QrcodeInstance | null>(null);
 
@@ -864,13 +897,21 @@ function ActivateTabContent({ initialCode }: { initialCode?: string | null }) {
   }, [applyScannedCode, stopScan, t]);
 
   const activateMutation = useMutation({
-    mutationFn: (giftCode: string) => giftApi.activateGiftCode(giftCode),
+    mutationFn: ({ giftCode, answer }: { giftCode: string; answer?: AccountTariffChoiceAnswer }) =>
+      giftApi.activateGiftCode(giftCode, answer),
     onSuccess: () => {
+      setTariffChoice(null);
       queryClient.invalidateQueries({ queryKey: ['gift-received'] });
       queryClient.invalidateQueries({ queryKey: ['gift-sent'] });
       queryClient.invalidateQueries({ queryKey: ['balance'] });
+      queryClient.invalidateQueries({ queryKey: ['subscriptions-list'] });
     },
-    onError: (err) => {
+    onError: (err, variables) => {
+      const choice = tariffChoiceFromError(err);
+      if (choice) {
+        setTariffChoice({ giftCode: variables.giftCode, subscriptions: choice });
+        return;
+      }
       const raw = getApiErrorMessage(err, '');
       const msg =
         raw === 'Cannot activate your own gift'
@@ -884,7 +925,8 @@ function ActivateTabContent({ initialCode }: { initialCode?: string | null }) {
     const trimmed = code.trim();
     if (!trimmed || activateMutation.isPending) return;
     setActivateError(null);
-    activateMutation.mutate(trimmed);
+    setTariffChoice(null);
+    activateMutation.mutate({ giftCode: trimmed });
   };
 
   if (activateMutation.isSuccess && activateMutation.data) {
@@ -970,6 +1012,16 @@ function ActivateTabContent({ initialCode }: { initialCode?: string | null }) {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {tariffChoice && (
+        <TariffChoicePrompt
+          subscriptions={tariffChoice.subscriptions}
+          busy={activateMutation.isPending}
+          onAnswer={(answer) =>
+            activateMutation.mutate({ giftCode: tariffChoice.giftCode, answer })
+          }
+        />
+      )}
 
       {/* Submit */}
       <button
