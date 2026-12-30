@@ -381,7 +381,11 @@ export function BroadcastAudienceEditor({
       kind: 'select',
       values: [
         { value: 'telegram_with_email', label: 'Telegram' },
-        { value: 'email_only', label: 'Email' },
+        { value: 'email_only', label: 'Регистрация по email' },
+        { value: 'yandex_registration', label: 'Регистрация через Яндекс' },
+        ...(channel === 'email'
+          ? [{ value: 'email_without_telegram', label: 'Почта без Telegram · включая Яндекс' }]
+          : []),
       ],
     },
     {

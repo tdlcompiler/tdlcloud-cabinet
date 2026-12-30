@@ -25,6 +25,7 @@ interface Policy {
   exempt: number[];
   subject: string;
   warning: string;
+  referral_warning: string;
   blocked: string;
 }
 interface Info {
@@ -54,7 +55,12 @@ interface Group {
   accounts: Account[];
   linked: boolean;
   unknown: boolean;
-  rewards: { id: number; source: number; owner: number; friend: number; amount: number }[];
+  reviewed: boolean;
+  marker: string;
+  amount: number;
+  repeated: Record<string, number[]>;
+  trials: number[];
+  rewards: { id: number; source: number | null; owner: number; friend: number; amount: number }[];
 }
 interface Preview {
   messages?: Record<string, string>;
@@ -65,7 +71,12 @@ interface Preview {
 }
 type Action =
   | { kind: 'save'; policy: Policy }
-  | { kind: 'block' | 'reverse' | 'warn'; group?: string; target?: number };
+  | {
+      kind: 'block' | 'reverse' | 'warn' | 'referral';
+      selection?: string[];
+      group?: string;
+      target?: number;
+    };
 const base = '/cabinet/admin/remnawave/hwid';
 const modes = { manual: 'Только вручную', watch: 'Наблюдение', block: 'Автоблокировка' };
 const scopes = {
@@ -164,6 +175,7 @@ function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => vo
             warning_recipients: get('warning_recipients'),
             subject: get('subject'),
             warning: get('warning'),
+            referral_warning: get('referral_warning'),
             blocked: get('blocked'),
           },
         });
@@ -249,7 +261,11 @@ function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => vo
       <section className="card space-y-4">
         <h3 className="text-lg font-semibold">Сообщения пользователям</h3>
         <div className="grid gap-4 sm:grid-cols-2">
-          {select('warning_recipients', 'Массовое предупреждение', scopes)}
+          {select(
+            'warning_recipients',
+            'Предупреждение о триале · только активные триалы без оплат',
+            scopes,
+          )}
           {select('recipients', 'При блокировке', {
             ...scopes,
             excess: 'Только заблокированные',
@@ -275,8 +291,9 @@ function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => vo
           </label>
         </div>
         <p className="text-dark-300">
-          Пишем только на подтверждённые адреса. Заблокированный получает текст блокировки,
-          остальные выбранные аккаунты — предупреждение. Поддерживаются обычный текст и HTML.
+          Пишем на подтверждённые адреса, включая почту из Яндекса. Заблокированный получает текст
+          блокировки, остальные выбранные аккаунты — предупреждение. Поддерживаются обычный текст и
+          HTML.
           <span className="mt-2 block text-dark-300">
             {'Теги: b, i, u, s, code, blockquote. Пример ссылки'}
           </span>
@@ -284,9 +301,15 @@ function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => vo
             {'<a href="https://law.tdlcloud.ru/terms">Публичная оферта</a>'}
           </code>
         </p>
-        {(['warning', 'blocked'] as const).map((field) => (
+        {(['warning', 'referral_warning', 'blocked'] as const).map((field) => (
           <label key={field} className="block">
-            {field === 'warning' ? 'Предупреждение по умолчанию' : 'Сообщение о блокировке'}
+            {
+              {
+                warning: 'Предупреждение о триале',
+                referral_warning: 'Предупреждение за рефералов',
+                blocked: 'Сообщение о блокировке',
+              }[field]
+            }
             <textarea
               className="input mt-2 min-h-28 w-full"
               required
@@ -304,58 +327,119 @@ function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => vo
   );
 }
 
-function Cases({ groups, preview }: { groups: Group[]; preview: (a: Action) => void }) {
+const categories = {
+  queue: 'На проверку',
+  trial: 'Триалы',
+  referral: 'Начисления',
+  promo: 'Промокоды',
+  done: 'Проверено',
+  all: 'Все группы',
+};
+type Category = keyof typeof categories;
+function matches(g: Group, category: Category) {
+  if (category === 'all') return true;
+  if (g.reviewed) return category === 'done';
+  const trial = g.trials.length > 0;
+  const referral = g.amount > 0;
+  const promo = Object.keys(g.repeated).length > 0;
+  return { trial, referral, promo, done: false, queue: trial || referral || promo }[category];
+}
+function Cases({
+  groups,
+  preview,
+  review,
+}: {
+  groups: Group[];
+  preview: (a: Action) => void;
+  review: (g: Group) => void;
+}) {
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState<Category>('queue');
   const [limit, setLimit] = useState(15);
-  const visible = groups.filter(
-    (g) =>
-      (filter === 'all' || (filter === 'links' ? g.linked : g.accounts.some((a) => a.eligible))) &&
-      [g.device, ...g.accounts.flatMap((a) => [a.name, a.id, ...a.codes])]
-        .join(' ')
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
-  );
+  const search = query.trim().toLowerCase();
+  const found = search
+    ? groups.filter((g) =>
+        [g.device, ...g.accounts.flatMap((a) => [a.name, a.id, ...a.codes])]
+          .join(' ')
+          .toLowerCase()
+          .includes(search),
+      )
+    : groups;
+  const visible = found.filter((g) => matches(g, filter));
+  const trials = visible.filter((g) => matches(g, 'trial'));
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
+        {(Object.keys(categories) as Category[]).map((k) => (
+          <button
+            type="button"
+            key={k}
+            aria-pressed={filter === k}
+            className="rounded-xl border border-dark-700 px-3 py-2 text-sm text-dark-200 aria-pressed:border-accent-500 aria-pressed:bg-accent-500/10 aria-pressed:text-accent-400"
+            onClick={() => {
+              setFilter(k);
+              setLimit(15);
+            }}
+          >
+            {categories[k]}{' '}
+            <span className="ml-1 tabular-nums opacity-75">
+              {found.filter((g) => matches(g, k)).length}
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
         <label className="relative min-w-0 flex-1">
           <LuSearch className="absolute left-3 top-3.5 text-dark-400" />
           <input
             className="input w-full pl-9"
             placeholder="ID, имя, промокод или HWID"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setLimit(15);
+            }}
           />
         </label>
-        <select
-          aria-label="Группы"
-          className="input"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        >
-          <option value="all">Все группы</option>
-          <option value="links">Есть рефералы</option>
-          <option value="risk">Есть кандидаты</option>
-        </select>
+        {(filter === 'trial' || filter === 'queue') && trials.length > 0 && (
+          <button
+            type="button"
+            className={secondary}
+            onClick={() => preview({ kind: 'warn', selection: trials.map((g) => g.key) })}
+          >
+            <LuMail />
+            Триалы · предупредить по выборке ({trials.length})
+          </button>
+        )}
       </div>
       <p className="text-sm text-dark-300">
-        Показано групп {Math.min(limit, visible.length)} из {visible.length}. Раньше
-        зарегистрированные аккаунты идут первыми.
+        Показано {Math.min(limit, visible.length)} из {visible.length}. Сначала крупные начисления
+        внутри группы. Совпадение устройства само по себе не доказывает нарушение.
       </p>
+      {visible.length === 0 && (
+        <p className="card py-8 text-center text-dark-300">
+          {search ? 'По запросу ничего не найдено' : 'В этой категории пока нет групп'}
+        </p>
+      )}
       {visible.slice(0, limit).map((g) => (
         <details key={g.key} className="card group">
           <summary className="cursor-pointer text-dark-100">
             <b className="font-mono">{g.device}</b> · {g.accounts.length} акк.
-            {g.linked && (
+            {g.reviewed && <span className="ml-2 text-dark-300">✓ Проверено</span>}
+            {g.amount > 0 && (
               <span className="ml-2 inline-flex items-center gap-1 text-warning-400">
                 <LuLink />
-                Реферальная связь
+                Начислено {rub(g.amount)}
               </span>
             )}
-            {g.accounts.some((a) => a.eligible) && (
-              <span className="ml-2 text-error-400">Есть кандидаты</span>
+            {g.trials.length > 0 && (
+              <span className="ml-2 text-error-400">Триалы · {g.trials.length}</span>
             )}
+            {Object.entries(g.repeated).map(([code, ids]) => (
+              <span key={code} className="ml-2 text-accent-400">
+                {code} · {ids.length} акк.
+              </span>
+            ))}
           </summary>
           {g.unknown && (
             <p className="mt-2 text-sm text-dark-400">
@@ -383,20 +467,29 @@ function Cases({ groups, preview }: { groups: Group[]; preview: (a: Action) => v
                     {a.linked && ' · тот же HWID'}
                   </p>
                 )}
-                <p>Начисления за приглашения · {rub(a.earned)}</p>
-                <p>Промокоды · {a.codes.join(', ') || '—'}</p>
+                {a.earned > 0 && <p>Начислено в группе · {rub(a.earned)}</p>}
+                {a.codes.length > 0 && <p>Промокоды · {a.codes.join(', ')}</p>}
               </div>
               <div className="flex flex-wrap gap-2">
-                {a.contact && (
+                {!g.reviewed && a.contact && a.earned > 0 && (
+                  <button
+                    type="button"
+                    className={small}
+                    onClick={() => preview({ kind: 'referral', group: g.key, target: a.id })}
+                  >
+                    Предупредить за рефералов
+                  </button>
+                )}
+                {!g.reviewed && a.contact && a.eligible && (
                   <button
                     type="button"
                     className={small}
                     onClick={() => preview({ kind: 'warn', group: g.key, target: a.id })}
                   >
-                    Предупредить
+                    Предупредить о триале
                   </button>
                 )}
-                {a.eligible && (
+                {!g.reviewed && a.eligible && (
                   <button
                     type="button"
                     className={danger}
@@ -414,24 +507,41 @@ function Cases({ groups, preview }: { groups: Group[]; preview: (a: Action) => v
               className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-dark-900/50 p-3 text-sm"
             >
               <span>
-                Платёж #{r.source} · #{r.friend} → #{r.owner} · {rub(r.amount)}
+                {r.source ? 'Платёж #' + r.source : 'Без ID платежа · отмена недоступна'} · #
+                {r.friend} → #{r.owner} · {rub(r.amount)}
               </span>
-              <button
-                type="button"
-                className={danger}
-                onClick={() => preview({ kind: 'reverse', group: g.key, target: r.id })}
-              >
-                Отменить начисление
-              </button>
+              {r.source && !g.reviewed && (
+                <button
+                  type="button"
+                  className={danger}
+                  onClick={() => preview({ kind: 'reverse', group: g.key, target: r.id })}
+                >
+                  Отменить начисление
+                </button>
+              )}
             </div>
           ))}
-          <button
-            type="button"
-            className={`${secondary} mt-4`}
-            onClick={() => preview({ kind: 'warn', group: g.key })}
-          >
-            Предупредить группу
-          </button>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {matches(g, 'trial') && (
+              <button
+                type="button"
+                className={secondary}
+                onClick={() => preview({ kind: 'warn', group: g.key })}
+              >
+                Триалы · предупредить группу
+              </button>
+            )}
+            {(g.reviewed || matches(g, 'queue')) && (
+              <button type="button" className={secondary} onClick={() => review(g)}>
+                {g.reviewed ? 'Вернуть на проверку' : '✓ Проверено'}
+              </button>
+            )}
+            {matches(g, 'queue') && (
+              <span className="text-xs text-dark-300">
+                До изменения признаков группа не участвует в рассылках и автоблокировке.
+              </span>
+            )}
+          </div>
         </details>
       ))}
       {visible.length > limit && (
@@ -582,30 +692,26 @@ export default function HwidGuard() {
               никого не блокирует.
             </div>
           ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p>
-                  Групп · {groups.length} &nbsp; Связей · {groups.filter((g) => g.linked).length}{' '}
-                  &nbsp; Кандидатов ·{' '}
-                  {
-                    new Set(
-                      groups.flatMap((g) => g.accounts.filter((a) => a.eligible).map((a) => a.id)),
-                    ).size
-                  }
-                </p>
-                {groups.length > 0 && (
-                  <button
-                    type="button"
-                    className={secondary}
-                    onClick={() => preview({ kind: 'warn' })}
-                  >
-                    <LuMail />
-                    Предупредить по всем группам
-                  </button>
-                )}
-              </div>
-              <Cases groups={groups} preview={preview} />
-            </>
+            <Cases
+              groups={groups}
+              preview={preview}
+              review={(g) =>
+                run(async () => {
+                  await apiClient.post(base + '/review', {
+                    group: g.key,
+                    marker: g.marker,
+                    reviewed: !g.reviewed,
+                  });
+                  setGroups(
+                    (current) =>
+                      current?.map((item) =>
+                        item.key === g.key ? { ...item, reviewed: !item.reviewed } : item,
+                      ) ?? null,
+                  );
+                  await info.refetch();
+                })
+              }
+            />
           ))}
         {tab === 'settings' && <Settings key={data.version} policy={data.policy} save={preview} />}
         {tab === 'history' && (

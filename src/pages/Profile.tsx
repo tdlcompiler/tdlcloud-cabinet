@@ -636,7 +636,14 @@ export default function Profile() {
               </div>
             ) : (
               <div className="space-y-3">
-                <p className="text-sm text-dark-400">{t('profile.linkEmailDescription')}</p>
+                <p className="text-sm text-dark-400">
+                  {user?.auth_type === 'yandex'
+                    ? t(
+                        'profile.yandexMissingEmail',
+                        'Почта не привязана. Войдите через Яндекс ещё раз или добавьте адрес вручную. Если этот адрес уже занят, он останется у прежнего аккаунта.',
+                      )
+                    : t('profile.linkEmailDescription')}
+                </p>
                 <Button variant="primary" onClick={() => navigate('/profile/accounts')}>
                   {t('profile.linkEmail')}
                 </Button>

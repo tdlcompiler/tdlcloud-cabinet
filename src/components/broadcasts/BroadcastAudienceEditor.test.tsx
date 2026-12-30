@@ -39,14 +39,17 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const renderEditor = (audience: Parameters<typeof BroadcastAudienceEditor>[0]['audience']) =>
+const renderEditor = (
+  audience: Parameters<typeof BroadcastAudienceEditor>[0]['audience'],
+  channel: 'telegram' | 'email' = 'telegram',
+) =>
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <MemoryRouter>
         <BroadcastAudienceEditor
-          channel="telegram"
+          channel={channel}
           category="system"
           audience={audience}
           onChange={() => {}}
@@ -108,4 +111,19 @@ it('does not search people without users:read', async () => {
   expect(input.disabled).toBe(true);
   expect(input.placeholder).toBe('Нужно право на просмотр пользователей');
   expect(adminBroadcastsApi.searchAudienceUsers).not.toHaveBeenCalled();
+});
+
+it('separates Yandex registration from the no-Telegram email audience', () => {
+  renderEditor(
+    {
+      conditions: [
+        { field: 'auth_type', value: 'email_without_telegram', operator: 'eq', join: null },
+      ],
+    },
+    'email',
+  );
+  expect(screen.getByRole('option', { name: 'Регистрация через Яндекс' })).toBeTruthy();
+  expect(
+    (screen.getByRole('option', { name: /Почта без Telegram/ }) as HTMLOptionElement).selected,
+  ).toBe(true);
 });

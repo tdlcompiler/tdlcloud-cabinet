@@ -19,6 +19,7 @@ const data = {
     recipients: 'excess',
     warning_recipients: 'all',
     warning: 'Старый текст',
+    referral_warning: 'Рефералы',
     blocked: 'Блокировка',
     exempt: [],
     subject: 'Устройства',
@@ -67,6 +68,11 @@ it('shows linked accounts and requires explicit confirmation', async () => {
       groups: [
         {
           key: 'device',
+          trials: [15],
+          amount: 0,
+          reviewed: false,
+          repeated: {},
+          marker: 'marker',
           device: '…ABCD',
           accounts: [
             {
@@ -128,4 +134,37 @@ it('previews both formatted notices without sending or trusting arbitrary markup
   expect(screen.getByText('Поддержка').getAttribute('href')).toBe('https://t.me/tdlcloud');
   expect(document.querySelector('dialog img')).toBeNull();
   expect(api.post).toHaveBeenCalledTimes(1);
+});
+
+it('hides quiet groups and can review and restore a historical payment', async () => {
+  const group = {
+    key: 'abc',
+    device: '…111',
+    marker: 'def',
+    reviewed: false,
+    accounts: [],
+    linked: true,
+    amount: 6060,
+    repeated: {},
+    trials: [],
+    rewards: [{ id: 1, source: null, owner: 1, friend: 2, amount: 6060 }],
+  };
+  api.post.mockResolvedValueOnce({
+    data: {
+      ...data,
+      groups: [group, { ...group, key: 'other', device: '…222', rewards: [], amount: 0 }],
+    },
+  });
+  fireEvent.click(await screen.findByText('Проверить сейчас'));
+  fireEvent.click(await screen.findByText('…111'));
+  expect(screen.queryByText('…222')).toBeNull();
+  expect(screen.queryByText('Отменить начисление')).toBeNull();
+  expect(screen.queryByText(/предупредить группу/i)).toBeNull();
+  api.post.mockResolvedValueOnce({ data: { version: 5 } });
+  fireEvent.click(screen.getByText('✓ Проверено'));
+  await waitFor(() => expect(screen.queryByText('…111')).toBeNull());
+  expect(api.post.mock.calls[1][1]).toEqual({ group: 'abc', marker: 'def', reviewed: true });
+  fireEvent.click(screen.getByText('Проверено'));
+  fireEvent.click(await screen.findByText('…111'));
+  expect(screen.getByText('Вернуть на проверку')).toBeTruthy();
 });
