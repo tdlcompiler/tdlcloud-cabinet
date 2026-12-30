@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, it, expect, vi } from 'vitest';
+import HwidGuard from './HwidGuard';
+
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+vi.mock('../../../api/client', () => ({ apiClient: api }));
+const data = {
+  version: 4,
+  events: [],
+  policy: {
+    mode: 'manual',
+    threshold: 3,
+    interval: 60,
+    alerts: true,
+    channel: 'fallback',
+    recipients: 'excess',
+    warning_recipients: 'all',
+    warning: 'Старый текст',
+    blocked: 'Блокировка',
+    exempt: [],
+    subject: 'Устройства',
+  },
+};
+beforeEach(() => {
+  api.get.mockResolvedValue({ data });
+  api.post.mockReset();
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <HwidGuard />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+});
+afterEach(cleanup);
+
+it('editing a default warning never turns on automation or sends messages', async () => {
+  fireEvent.click(await screen.findByText('Правила и тексты'));
+  fireEvent.change(screen.getByDisplayValue('Старый текст'), { target: { value: 'Мой текст' } });
+  api.post.mockResolvedValueOnce({
+    data: { token: 'abc', text: 'Сохранить?', ids: [], blocks: [] },
+  });
+  fireEvent.click(screen.getByText('Проверить и сохранить'));
+  await screen.findByText('Сохранить?');
+  expect(api.post).toHaveBeenCalledTimes(1);
+  expect(api.post.mock.calls[0][1]).toEqual({
+    kind: 'save',
+    version: 4,
+    policy: { ...data.policy, warning: 'Мой текст' },
+  });
+  fireEvent.click(screen.getByText('Отмена'));
+  expect(api.post).toHaveBeenCalledTimes(1);
+});
+it('shows linked accounts and requires explicit confirmation', async () => {
+  api.post.mockResolvedValueOnce({
+    data: {
+      ...data,
+      groups: [
+        {
+          key: 'device',
+          device: '…ABCD',
+          accounts: [
+            {
+              id: 15,
+              rank: 3,
+              name: 'User',
+              created: '2026-03-01T00:00:00Z',
+              eligible: true,
+              earned: 3200,
+              linked: true,
+              inviter: 5,
+              codes: ['WELCOME'],
+            },
+          ],
+          rewards: [],
+          linked: true,
+        },
+      ],
+    },
+  });
+  fireEvent.click(await screen.findByText('Проверить сейчас'));
+  fireEvent.click(await screen.findByText('…ABCD'));
+  expect(screen.getByText(/WELCOME/)).toBeTruthy();
+  api.post.mockResolvedValueOnce({
+    data: { token: 'xyz', text: 'Проверьте #15', ids: [15], blocks: [15] },
+  });
+  fireEvent.click(screen.getByText('Блокировать'));
+  await screen.findByText('Проверьте #15');
+  expect(api.post).toHaveBeenCalledTimes(2);
+  expect(api.post.mock.calls[1][1]).toEqual({
+    kind: 'block',
+    version: 4,
+    group: 'device',
+    target: 15,
+  });
+  api.post.mockResolvedValueOnce({ data: { result: 'Готово' } });
+  fireEvent.click(screen.getByText('Подтвердить'));
+  await waitFor(() => expect(api.post.mock.calls[2][0]).toMatch(/confirm\/xyz$/));
+  await screen.findByText('Готово');
+});

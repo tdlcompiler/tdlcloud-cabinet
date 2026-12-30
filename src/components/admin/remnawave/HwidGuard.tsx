@@ -1,0 +1,617 @@
+import { useState, useRef } from 'react';
+import { Link } from 'react-router';
+import { useQuery } from '@tanstack/react-query';
+import {
+  LuScanLine,
+  LuSettings2,
+  LuHistory,
+  LuLink,
+  LuMail,
+  LuSearch,
+  LuShield,
+  LuTriangleAlert,
+} from 'react-icons/lu';
+import { apiClient } from '../../../api/client';
+
+interface Policy {
+  mode: 'manual' | 'watch' | 'block';
+  threshold: number;
+  interval: number;
+  channel: string;
+  recipients: string;
+  warning_recipients: string;
+  alerts: boolean;
+  exempt: number[];
+  subject: string;
+  warning: string;
+  blocked: string;
+}
+interface Info {
+  version: number;
+  policy: Policy;
+  events: { at: string; text: string }[];
+  last_scan: string | null;
+}
+interface Account {
+  id: number;
+  name: string;
+  rank: number;
+  created: string;
+  eligible: boolean;
+  reason: string;
+  telegram: boolean;
+  email: boolean;
+  linked: boolean;
+  inviter: number | null;
+  codes: string[];
+  earned: number;
+  contact: boolean;
+}
+interface Group {
+  key: string;
+  device: string;
+  accounts: Account[];
+  linked: boolean;
+  unknown: boolean;
+  rewards: { id: number; source: number; owner: number; friend: number; amount: number }[];
+}
+interface Preview {
+  token: string;
+  text: string;
+  ids: number[];
+  blocks: number[];
+}
+type Action =
+  | { kind: 'save'; policy: Policy }
+  | { kind: 'block' | 'reverse' | 'warn'; group?: string; target?: number };
+const base = '/cabinet/admin/remnawave/hwid';
+const modes = { manual: 'Только вручную', watch: 'Наблюдение', block: 'Автоблокировка' };
+const scopes = {
+  all: 'Все в группе',
+  first: 'Самый ранний аккаунт',
+  excess: 'Кандидаты на блокировку',
+};
+const rub = (v: number) =>
+  (v / 100).toLocaleString('ru-RU', { style: 'currency', currency: 'RUB' });
+const date = (v: string) =>
+  new Date(v).toLocaleString('ru-RU', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+    timeZone: 'Europe/Moscow',
+  });
+const secondary = 'btn-secondary inline-flex items-center justify-center gap-2 text-sm';
+const small = 'rounded-lg bg-dark-700/50 px-3 py-2 text-sm text-dark-200 hover:bg-dark-700';
+const danger = 'rounded-lg bg-error-500/10 px-3 py-2 text-sm text-error-400 hover:bg-error-500/20';
+
+function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => void }) {
+  const [mode, setMode] = useState(p.mode);
+  const select = (
+    name: 'channel' | 'warning_recipients' | 'recipients',
+    label: string,
+    options: Record<string, string>,
+  ) => (
+    <label className="space-y-2">
+      <span>{label}</span>
+      <select name={name} defaultValue={p[name]} className="input w-full">
+        {Object.entries(options).map(([v, n]) => (
+          <option key={v} value={v}>
+            {n}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  return (
+    <form
+      className="space-y-4 text-sm text-dark-200"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const form = new FormData(e.currentTarget);
+        const get = (k: string) => String(form.get(k) ?? '').trim();
+        save({
+          kind: 'save',
+          policy: {
+            mode,
+            threshold: Number(get('threshold')),
+            interval: Number(get('interval')),
+            alerts: form.has('alerts'),
+            exempt: get('exempt')
+              .split(/[,\s]+/)
+              .filter(Boolean)
+              .map(Number),
+            channel: get('channel'),
+            recipients: get('recipients'),
+            warning_recipients: get('warning_recipients'),
+            subject: get('subject'),
+            warning: get('warning'),
+            blocked: get('blocked'),
+          },
+        });
+      }}
+    >
+      <section className="card space-y-4">
+        <h3 className="text-lg font-semibold">Правила проверки</h3>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {(Object.keys(modes) as Policy['mode'][]).map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={mode === m}
+              onClick={() => setMode(m)}
+              className={`rounded-xl border p-3 text-left ${mode === m ? 'border-accent-500 bg-accent-500/10 text-accent-300' : 'border-dark-700'}`}
+            >
+              <b>{modes[m]}</b>
+              <span className="mt-1 block text-xs text-dark-300">
+                {
+                  {
+                    manual: 'Фоновая проверка выключена',
+                    watch: 'Проверки без блокировок',
+                    block: 'Блокировать подходящие триалы',
+                  }[m]
+                }
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label>
+            Начиная с аккаунта №
+            <input
+              required
+              name="threshold"
+              className="input mt-2 w-full"
+              type="number"
+              min={2}
+              max={50}
+              defaultValue={p.threshold}
+            />
+          </label>
+          <label>
+            Интервал в минутах
+            <input
+              required
+              name="interval"
+              className="input mt-2 w-full"
+              type="number"
+              min={15}
+              max={1440}
+              defaultValue={p.interval}
+            />
+          </label>
+        </div>
+        <p className="text-dark-300">
+          Считаем разные аккаунты от старого к новому по дате регистрации. При пороге 3 под правило
+          попадают третий и последующие. Блокируются только активные триалы без оплат. Защищены
+          администраторы, платные аккаунты и группы с неизвестными участниками.
+        </p>
+        {mode === 'block' && (
+          <p className="rounded-xl bg-warning-500/10 p-3 text-warning-400">
+            После подтверждения правило затронет и существующие совпадения. После ручной
+            разблокировки бот не блокирует этот аккаунт повторно. Комиссии автоматически не
+            списываются.
+          </p>
+        )}
+        <label className="block">
+          Исключения из блокировок и уведомлений
+          <input
+            name="exempt"
+            className="input mt-2 w-full"
+            defaultValue={p.exempt.join(', ')}
+            placeholder="ID аккаунтов через запятую"
+            pattern="[0-9, ]*"
+          />
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" name="alerts" defaultChecked={p.alerts} />
+          Сообщать администраторам о новых совпадениях в Telegram при фоновой проверке
+        </label>
+      </section>
+      <section className="card space-y-4">
+        <h3 className="text-lg font-semibold">Сообщения пользователям</h3>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {select('warning_recipients', 'Массовое предупреждение', scopes)}
+          {select('recipients', 'При блокировке', {
+            ...scopes,
+            excess: 'Только заблокированные',
+            none: 'Никому',
+          })}
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {select('channel', 'Канал', {
+            fallback: 'Telegram, при отсутствии — почта',
+            telegram: 'Только Telegram',
+            email: 'Подтверждённая почта',
+            both: 'Оба канала',
+          })}
+          <label>
+            Тема письма
+            <input
+              className="input mt-2 w-full"
+              name="subject"
+              required
+              maxLength={150}
+              defaultValue={p.subject}
+            />
+          </label>
+        </div>
+        <p className="text-dark-300">
+          Пишем только на подтверждённые адреса. Заблокированный получает текст блокировки,
+          остальные выбранные аккаунты — предупреждение. Используйте обычный текст без HTML.
+        </p>
+        {(['warning', 'blocked'] as const).map((field) => (
+          <label key={field} className="block">
+            {field === 'warning' ? 'Предупреждение по умолчанию' : 'Сообщение о блокировке'}
+            <textarea
+              className="input mt-2 min-h-28 w-full"
+              required
+              maxLength={1500}
+              name={field}
+              defaultValue={p[field]}
+            />
+          </label>
+        ))}
+      </section>
+      <button type="submit" className="btn-primary">
+        Проверить и сохранить
+      </button>
+    </form>
+  );
+}
+
+function Cases({ groups, preview }: { groups: Group[]; preview: (a: Action) => void }) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [limit, setLimit] = useState(15);
+  const visible = groups.filter(
+    (g) =>
+      (filter === 'all' || (filter === 'links' ? g.linked : g.accounts.some((a) => a.eligible))) &&
+      [g.device, ...g.accounts.flatMap((a) => [a.name, a.id, ...a.codes])]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <label className="relative min-w-0 flex-1">
+          <LuSearch className="absolute left-3 top-3.5 text-dark-400" />
+          <input
+            className="input w-full pl-9"
+            placeholder="ID, имя, промокод или HWID"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        <select
+          aria-label="Группы"
+          className="input"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        >
+          <option value="all">Все группы</option>
+          <option value="links">Есть рефералы</option>
+          <option value="risk">Есть кандидаты</option>
+        </select>
+      </div>
+      <p className="text-sm text-dark-300">
+        Показано групп {Math.min(limit, visible.length)} из {visible.length}. Раньше
+        зарегистрированные аккаунты идут первыми.
+      </p>
+      {visible.slice(0, limit).map((g) => (
+        <details key={g.key} className="card group">
+          <summary className="cursor-pointer text-dark-100">
+            <b className="font-mono">{g.device}</b> · {g.accounts.length} акк.
+            {g.linked && (
+              <span className="ml-2 inline-flex items-center gap-1 text-warning-400">
+                <LuLink />
+                Реферальная связь
+              </span>
+            )}
+            {g.accounts.some((a) => a.eligible) && (
+              <span className="ml-2 text-error-400">Есть кандидаты</span>
+            )}
+          </summary>
+          {g.unknown && (
+            <p className="mt-2 text-sm text-dark-400">
+              Часть аккаунтов не распознана. Блокировка недоступна.
+            </p>
+          )}
+          {g.accounts.map((a) => (
+            <div
+              key={a.id}
+              className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-dark-700 pt-4 text-sm"
+            >
+              <div className="min-w-0 space-y-1 break-words">
+                <Link to={`/admin/users/${a.id}`} className="font-medium text-accent-400">
+                  {a.rank}. {a.name} · #{a.id}
+                </Link>
+                <p className="text-dark-300">
+                  {date(a.created)} МСК {a.telegram && ' · Telegram'} {a.email && ' · Email'}
+                </p>
+                <p className={a.eligible ? 'text-error-400' : 'text-dark-300'}>
+                  {a.reason || (a.eligible ? 'Кандидат на блокировку' : 'До порога')}
+                </p>
+                {a.inviter && (
+                  <p className={a.linked ? 'text-warning-400' : ''}>
+                    Пригласил #{a.inviter}
+                    {a.linked && ' · тот же HWID'}
+                  </p>
+                )}
+                <p>Начисления за приглашения · {rub(a.earned)}</p>
+                <p>Промокоды · {a.codes.join(', ') || '—'}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {a.contact && (
+                  <button
+                    type="button"
+                    className={small}
+                    onClick={() => preview({ kind: 'warn', group: g.key, target: a.id })}
+                  >
+                    Предупредить
+                  </button>
+                )}
+                {a.eligible && (
+                  <button
+                    type="button"
+                    className={danger}
+                    onClick={() => preview({ kind: 'block', group: g.key, target: a.id })}
+                  >
+                    Блокировать
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+          {g.rewards.map((r) => (
+            <div
+              key={r.id}
+              className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-dark-900/50 p-3 text-sm"
+            >
+              <span>
+                Платёж #{r.source} · #{r.friend} → #{r.owner} · {rub(r.amount)}
+              </span>
+              <button
+                type="button"
+                className={danger}
+                onClick={() => preview({ kind: 'reverse', group: g.key, target: r.id })}
+              >
+                Отменить начисление
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className={`${secondary} mt-4`}
+            onClick={() => preview({ kind: 'warn', group: g.key })}
+          >
+            Предупредить группу
+          </button>
+        </details>
+      ))}
+      {visible.length > limit && (
+        <button type="button" className={secondary} onClick={() => setLimit(limit + 15)}>
+          Показать ещё
+        </button>
+      )}
+    </div>
+  );
+}
+export default function HwidGuard() {
+  const info = useQuery({
+    queryKey: ['admin-hwid-guard'],
+    queryFn: async () => (await apiClient.get<Info>(base)).data,
+    refetchOnWindowFocus: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const [groups, setGroups] = useState<Group[] | null>(null);
+  const [tab, setTab] = useState('cases');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [pending, setPending] = useState<Preview | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const data = info.data;
+  if (!data)
+    return (
+      <div className="card">
+        {info.isError ? 'Не удалось получить настройки HWID' : 'Загрузка…'}
+      </div>
+    );
+  const run = async (fn: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setNote('');
+    try {
+      await fn();
+    } catch (err) {
+      const detail = (err as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
+      setNote(
+        typeof detail === 'string'
+          ? detail
+          : 'Не удалось выполнить действие. Проверьте настройки и журнал.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  const scan = () =>
+    run(async () => {
+      const report = (
+        await apiClient.post<Info & { groups: Group[] }>(`${base}/scan`, null, { timeout: 120000 })
+      ).data;
+      if (report.version !== data.version) await info.refetch();
+      setGroups(report.groups);
+    });
+  const preview = (action: Action) =>
+    run(async () => {
+      const result = (
+        await apiClient.post<Preview>(
+          `${base}/preview`,
+          { ...action, version: data.version },
+          { timeout: 120000 },
+        )
+      ).data;
+      setPending(result);
+      dialog.current?.showModal();
+    });
+  const confirm = () =>
+    run(async () => {
+      if (!pending) return;
+      dialog.current?.close();
+      setPending(null);
+      const result = await apiClient.post<{ result: string }>(
+        `${base}/confirm/${pending.token}`,
+        null,
+        { timeout: 300000 },
+      );
+      setNote(result.data.result);
+      setGroups(null);
+      await info.refetch();
+    });
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-2 text-xl font-semibold text-dark-50">
+            <LuShield className="text-accent-400" />
+            Совпадения HWID
+          </h2>
+          <p className="mt-1 text-sm text-dark-300">
+            {modes[data.policy.mode]} · с аккаунта №{data.policy.threshold}{' '}
+            {data.last_scan && ` · Фоновая проверка ${date(data.last_scan)} МСК`}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn-primary inline-flex items-center gap-2"
+          disabled={busy}
+          onClick={() => {
+            setTab('cases');
+            void scan();
+          }}
+        >
+          <LuScanLine />
+          Проверить сейчас
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            ['cases', 'Аккаунты', LuScanLine],
+            ['settings', 'Правила и тексты', LuSettings2],
+            ['history', 'Журнал', LuHistory],
+          ] as const
+        ).map(([v, n, Icon]) => (
+          <button
+            key={v}
+            type="button"
+            disabled={busy}
+            aria-pressed={tab === v}
+            onClick={() => {
+              setTab(v);
+              if (v === 'history') void info.refetch();
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm ${tab === v ? 'bg-accent-500/15 text-accent-400' : 'text-dark-300'}`}
+          >
+            <Icon />
+            {n}
+          </button>
+        ))}
+      </div>
+      {busy && (
+        <p role="status" className="text-sm text-accent-400">
+          Выполняется запрос…
+        </p>
+      )}
+      {note && (
+        <p role="status" className="card text-sm">
+          {note}
+        </p>
+      )}
+      <fieldset disabled={busy} className="min-w-0 space-y-4">
+        {tab === 'cases' &&
+          (groups === null ? (
+            <div className="card py-10 text-center text-dark-300">
+              Запустите проверку, чтобы увидеть общие устройства, промокоды и начисления. Проверка
+              никого не блокирует.
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p>
+                  Групп · {groups.length} &nbsp; Связей · {groups.filter((g) => g.linked).length}{' '}
+                  &nbsp; Кандидатов ·{' '}
+                  {
+                    new Set(
+                      groups.flatMap((g) => g.accounts.filter((a) => a.eligible).map((a) => a.id)),
+                    ).size
+                  }
+                </p>
+                {groups.length > 0 && (
+                  <button
+                    type="button"
+                    className={secondary}
+                    onClick={() => preview({ kind: 'warn' })}
+                  >
+                    <LuMail />
+                    Предупредить по всем группам
+                  </button>
+                )}
+              </div>
+              <Cases groups={groups} preview={preview} />
+            </>
+          ))}
+        {tab === 'settings' && <Settings key={data.version} policy={data.policy} save={preview} />}
+        {tab === 'history' && (
+          <div className="card divide-y divide-dark-700">
+            {data.events.length === 0
+              ? 'Записей пока нет'
+              : data.events.map((e) => (
+                  <div key={e.at} className="py-3 text-sm">
+                    <p className="text-xs text-dark-400">{date(e.at)} МСК</p>
+                    {e.text}
+                  </div>
+                ))}
+          </div>
+        )}
+      </fieldset>
+      <dialog
+        ref={dialog}
+        onClose={() => setPending(null)}
+        className="m-auto max-h-[85dvh] w-[94vw] max-w-lg space-y-4 overflow-auto rounded-2xl border border-dark-700 bg-dark-900 p-5 text-dark-100 backdrop:bg-black/70"
+      >
+        <h3 className="flex items-center gap-2 text-lg font-semibold">
+          <LuTriangleAlert className="text-warning-400" />
+          Подтверждение
+        </h3>
+        {pending && (
+          <>
+            <p className="whitespace-pre-wrap break-words text-sm">{pending.text}</p>
+            {pending.blocks.length > 0 && (
+              <p className="text-sm text-error-400">Блокировка · {pending.blocks.join(', ')}</p>
+            )}
+            {pending.ids.length > 0 && (
+              <details className="text-sm">
+                <summary className="cursor-pointer">ID получателей</summary>
+                {pending.ids.join(', ')}
+              </details>
+            )}
+          </>
+        )}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className={secondary} onClick={() => dialog.current?.close()}>
+            Отмена
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={busy || !pending}
+            onClick={confirm}
+          >
+            Подтвердить
+          </button>
+        </div>
+      </dialog>
+    </div>
+  );
+}

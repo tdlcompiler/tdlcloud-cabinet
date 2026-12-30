@@ -1,3 +1,5 @@
+import { LuFingerprint } from 'react-icons/lu';
+import HwidGuard from '../components/admin/remnawave/HwidGuard';
 import { localizeOwnedResultMessage } from '../utils/owned-result-message';
 import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router';
@@ -1428,7 +1430,7 @@ function SyncTab({
   );
 }
 
-type TabType = 'overview' | 'nodes' | 'squads' | 'sync';
+type TabType = 'hwid' | 'overview' | 'nodes' | 'squads' | 'sync';
 
 export default function AdminRemnawave() {
   const { t } = useTranslation();
@@ -1437,6 +1439,7 @@ export default function AdminRemnawave() {
   const { capabilities } = usePlatform();
 
   // State
+  const canReview = usePermissionStore((s) => s.hasPermission('*:*'));
   const [activeTab, setActiveTab] = useState<TabType>('overview');
   const [syncResults, setSyncResults] = useState<
     Record<string, { success: boolean; message?: string } | null>
@@ -1628,6 +1631,9 @@ export default function AdminRemnawave() {
       label: t('admin.remnawave.tabs.squads', 'Squads'),
       icon: <ServerIcon className="h-5 w-5" />,
     },
+    ...(canReview
+      ? [{ id: 'hwid' as const, label: 'HWID', icon: <LuFingerprint className="h-5 w-5" /> }]
+      : []),
     { id: 'sync' as const, label: t('admin.remnawave.tabs.sync', 'Sync'), icon: <SyncIcon /> },
   ];
 
@@ -1687,6 +1693,7 @@ export default function AdminRemnawave() {
         {tabs.map((tab) => (
           <button
             key={tab.id}
+            aria-label={tab.label}
             onClick={() => setActiveTab(tab.id)}
             className={`flex min-w-[80px] flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
               activeTab === tab.id
@@ -1701,6 +1708,7 @@ export default function AdminRemnawave() {
       </div>
 
       {/* Tab Content */}
+      {activeTab === 'hwid' && canReview && <HwidGuard />}
       {activeTab === 'overview' && (
         <OverviewTab
           stats={systemStats}
