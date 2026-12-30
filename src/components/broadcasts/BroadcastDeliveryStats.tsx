@@ -1,3 +1,4 @@
+import type { EmailRetryStats } from '../../api/adminBroadcasts';
 import { useTranslation } from 'react-i18next';
 import { StatCard } from '@/components/stats';
 import { BanIcon, SendIcon, UsersIcon, XCircleIcon } from '@/components/icons';
@@ -56,7 +57,60 @@ export function BroadcastStatusBadge({ status }: { status: string }) {
   );
 }
 
+export function RetrySummary({
+  stats,
+  compact = false,
+}: {
+  stats?: EmailRetryStats | null;
+  compact?: boolean;
+}) {
+  if (!stats) return null;
+  if (compact)
+    return (
+      <span className={stats.pending ? 'text-warning-400' : 'text-dark-300'}>
+        Повторов {stats.attempts} · успешно {stats.recovered}
+        {stats.pending > 0 && ` · ждут ${stats.pending}`}
+      </span>
+    );
+  return (
+    <section className="space-y-3 rounded-xl border border-dark-700 bg-dark-800/50 p-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold text-dark-100">Повторная отправка писем</h3>
+        {stats.next_at > 0 && (
+          <span className="text-warning-400">
+            Следующий повтор с{' '}
+            {new Date(stats.next_at * 1000).toLocaleTimeString('ru-RU', {
+              timeZone: 'Europe/Moscow',
+            })}{' '}
+            МСК
+          </span>
+        )}
+      </div>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {(
+          [
+            ['Попыток', stats.attempts],
+            ['Принято после повтора', stats.recovered],
+            ['Ожидают', stats.pending],
+            ['Лимит исчерпан', stats.exhausted],
+          ] as const
+        ).map(([label, n]) => (
+          <div key={label}>
+            <dt className="text-xs text-dark-400">{label}</dt>
+            <dd className="mt-1 text-lg font-semibold tabular-nums text-dark-100">{n}</dd>
+          </div>
+        ))}
+      </dl>
+      {stats.skipped > 0 && <p>Исключены при повторной проверке аудитории · {stats.skipped}</p>}
+      <p className="text-xs text-dark-400">
+        Успешные повторы уже учтены в отправленных. У одного адреса может быть несколько попыток.
+      </p>
+    </section>
+  );
+}
+
 export interface BroadcastDeliveryStatsProps {
+  retryStats?: EmailRetryStats | null;
   status: string;
   progressPercent: number;
   totalCount: number;
@@ -76,6 +130,7 @@ export function BroadcastDeliveryStats({
   sentCount,
   blockedCount,
   failedCount,
+  retryStats,
 }: BroadcastDeliveryStatsProps) {
   const { t } = useTranslation();
 
@@ -122,6 +177,7 @@ export function BroadcastDeliveryStats({
           tone="error"
         />
       </div>
+      <RetrySummary stats={retryStats} />
     </div>
   );
 }

@@ -15,7 +15,10 @@ import {
   VideoIcon,
 } from '@/components/icons';
 
-import { BroadcastStatusBadge as StatusBadge } from '../components/broadcasts/BroadcastDeliveryStats';
+import {
+  BroadcastStatusBadge as StatusBadge,
+  RetrySummary,
+} from '../components/broadcasts/BroadcastDeliveryStats';
 import { moscowLabel } from '../utils/broadcastTime';
 import { LuCalendarClock } from 'react-icons/lu';
 
@@ -204,6 +207,7 @@ export default function AdminBroadcasts() {
                             </span>
                           )}
                         </span>
+                        <RetrySummary stats={broadcast.email_retry_stats} compact />
                         <span>{new Date(broadcast.created_at).toLocaleDateString()}</span>
                       </>
                     )}

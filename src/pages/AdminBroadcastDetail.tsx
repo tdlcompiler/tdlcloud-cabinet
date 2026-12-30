@@ -244,6 +244,7 @@ export default function AdminBroadcastDetail() {
           sentCount={broadcast.sent_count}
           blockedCount={broadcast.blocked_count}
           failedCount={broadcast.failed_count}
+          retryStats={broadcast.email_retry_stats}
         />
       )}
 

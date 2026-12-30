@@ -122,7 +122,17 @@ export interface CombinedBroadcastCreateRequest {
   email_html_content?: string;
 }
 
+export interface EmailRetryStats {
+  attempts: number;
+  recovered: number;
+  pending: number;
+  exhausted: number;
+  skipped: number;
+  next_at: number;
+}
+
 export interface Broadcast {
+  email_retry_stats?: EmailRetryStats | null;
   id: number;
   target_type: string;
   message_text: string;
