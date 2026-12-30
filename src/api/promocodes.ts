@@ -24,6 +24,7 @@ export interface PromoCode {
   uses_left: number;
   is_active: boolean;
   is_valid: boolean;
+  one_per_hwid?: boolean;
   first_purchase_only: boolean;
   valid_from: string;
   valid_until: string | null;
@@ -67,6 +68,7 @@ export interface PromoCodeCreateRequest {
   valid_from?: string;
   valid_until?: string | null;
   is_active?: boolean;
+  one_per_hwid?: boolean;
   first_purchase_only?: boolean;
   promo_group_id?: number | null;
   tariff_id?: number | null;
@@ -82,6 +84,7 @@ export interface PromoCodeUpdateRequest {
   valid_from?: string;
   valid_until?: string | null;
   is_active?: boolean;
+  one_per_hwid?: boolean;
   first_purchase_only?: boolean;
   promo_group_id?: number | null;
   tariff_id?: number | null;

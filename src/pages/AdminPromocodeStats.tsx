@@ -235,6 +235,11 @@ export default function AdminPromocodeStats() {
                   : t('admin.promocodes.stats.unlimited')}
               </span>
             </div>
+            {promocode.one_per_hwid && (
+              <span className="rounded bg-accent-500/10 px-2 py-1 text-xs text-accent-300">
+                Один раз на HWID
+              </span>
+            )}
             {promocode.first_purchase_only && (
               <div className="flex justify-between rounded-lg bg-dark-700/50 p-3 sm:col-span-2">
                 <span className="text-dark-400">{t('admin.promocodes.stats.restriction')}:</span>

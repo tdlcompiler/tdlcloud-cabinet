@@ -51,6 +51,7 @@ export default function AdminPromocodeCreate() {
   const [subscriptionDays, setSubscriptionDays] = useState<number | ''>(0);
   const [maxUses, setMaxUses] = useState<number | ''>(1);
   const [isActive, setIsActive] = useState(true);
+  const [onePerHwid, setOnePerHwid] = useState(false);
   const [firstPurchaseOnly, setFirstPurchaseOnly] = useState(false);
   const [validUntil, setValidUntil] = useState('');
   const [promoGroupId, setPromoGroupId] = useState<number | null>(null);
@@ -113,6 +114,7 @@ export default function AdminPromocodeCreate() {
       setIncludeTraffic((data.traffic_gb || 0) > 0);
       setMaxUses(data.max_uses || 1);
       setIsActive(data.is_active ?? true);
+      setOnePerHwid(!!data.one_per_hwid);
       setFirstPurchaseOnly(data.first_purchase_only || false);
       setValidUntil(data.valid_until ? utcInstantToLocalDateInput(data.valid_until) : '');
       setPromoGroupId(data.promo_group_id || null);
@@ -180,6 +182,7 @@ export default function AdminPromocodeCreate() {
       traffic_gb: mode === 'bonus_set' && includeTraffic ? trafficValue : 0,
       max_uses: maxUsesValue,
       is_active: isActive,
+      one_per_hwid: onePerHwid,
       first_purchase_only: firstPurchaseOnly,
       // The picker yields a date-only 'YYYY-MM-DD'. A promo "valid until D" must
       // stay valid through the WHOLE of day D, so anchor to end-of-day in the
@@ -629,6 +632,22 @@ export default function AdminPromocodeCreate() {
             </button>
             <span className="text-sm text-dark-200">
               {t('admin.promocodes.form.firstPurchaseOnly')}
+            </span>
+          </label>
+          <label className="flex cursor-pointer items-start gap-3">
+            <input
+              type="checkbox"
+              className="mt-1 h-4 w-4 accent-accent-500"
+              checked={onePerHwid}
+              onChange={(e) => setOnePerHwid(e.target.checked)}
+            />
+            <span className="text-sm text-dark-200">
+              Одна активация на устройство (HWID)
+              <span className="mt-1 block max-w-lg text-xs text-dark-400">
+                Нужно хотя бы одно подключение. Запоминаем все устройства аккаунта на момент
+                активации. Если хотя бы одно уже получило этот код, повтор отклоняется. Ранние
+                активации без проверки не учитываются.
+              </span>
             </span>
           </label>
         </div>

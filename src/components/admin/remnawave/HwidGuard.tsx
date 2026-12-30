@@ -16,6 +16,7 @@ import { apiClient } from '../../../api/client';
 
 interface Policy {
   mode: 'manual' | 'watch' | 'block';
+  warn_before: boolean;
   threshold: number;
   interval: number;
   channel: string;
@@ -39,6 +40,8 @@ interface Account {
   name: string;
   rank: number;
   created: string;
+  warn_due?: boolean;
+  trial_rank?: number | null;
   eligible: boolean;
   reason: string;
   telegram: boolean;
@@ -59,6 +62,7 @@ interface Group {
   marker: string;
   amount: number;
   repeated: Record<string, number[]>;
+  warnings?: number[];
   trials: number[];
   rewards: { id: number; source: number | null; owner: number; friend: number; amount: number }[];
 }
@@ -165,6 +169,7 @@ function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => vo
             mode,
             threshold: Number(get('threshold')),
             interval: Number(get('interval')),
+            warn_before: form.has('warn_before'),
             alerts: form.has('alerts'),
             exempt: get('exempt')
               .split(/[,\s]+/)
@@ -182,7 +187,29 @@ function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => vo
       }}
     >
       <section className="card space-y-4">
-        <h3 className="text-lg font-semibold">Правила проверки</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-lg font-semibold">Правила проверки</h3>
+          <button
+            type="button"
+            className="rounded-lg bg-accent-500/10 px-3 py-2 text-accent-300 hover:bg-accent-500/20"
+            onClick={(event) => {
+              const form = event.currentTarget.form!;
+              setMode('block');
+              for (const [name, value] of Object.entries({
+                threshold: '3',
+                channel: 'both',
+                recipients: 'excess',
+              })) {
+                (form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement).value =
+                  value;
+              }
+              for (const name of ['alerts', 'warn_before'])
+                (form.elements.namedItem(name) as HTMLInputElement).checked = true;
+            }}
+          >
+            2-й триал предупредить, с 3-го блокировать
+          </button>
+        </div>
         <div className="grid gap-2 sm:grid-cols-3">
           {(Object.keys(modes) as Policy['mode'][]).map((m) => (
             <button
@@ -232,10 +259,20 @@ function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => vo
           </label>
         </div>
         <p className="text-dark-300">
-          Считаем разные аккаунты от старого к новому по дате регистрации. При пороге 3 под правило
-          попадают третий и последующие. Блокируются только активные триалы без оплат. Защищены
-          администраторы, платные аккаунты и группы с неизвестными участниками.
+          Считаем по дате регистрации только аккаунты с триалом на этом устройстве, включая истёкшие
+          триалы. Плативших пользователей, администраторов и исключения пропускаем. Блокируем только
+          активный триал. Группы с неизвестными участниками защищены.
         </p>
+        <label hidden={mode !== 'block'}>
+          <input
+            type="checkbox"
+            className="mr-2"
+            name="warn_before"
+            defaultChecked={p.warn_before}
+          />
+          За один триал до порога однократно отправить предупреждение. При пороге 2 первый аккаунт
+          не уведомляем.
+        </label>
         {mode === 'block' && (
           <p className="rounded-xl bg-warning-500/10 p-3 text-warning-400">
             После подтверждения правило затронет и существующие совпадения. После ручной
@@ -339,7 +376,7 @@ type Category = keyof typeof categories;
 function matches(g: Group, category: Category) {
   if (category === 'all') return true;
   if (g.reviewed) return category === 'done';
-  const trial = g.trials.length > 0;
+  const trial = g.trials.length > 0 || !!g.warnings?.length;
   const referral = g.amount > 0;
   const promo = Object.keys(g.repeated).length > 0;
   return { trial, referral, promo, done: false, queue: trial || referral || promo }[category];
@@ -366,7 +403,7 @@ function Cases({
       )
     : groups;
   const visible = found.filter((g) => matches(g, filter));
-  const trials = visible.filter((g) => matches(g, 'trial'));
+  const trials = visible.filter((g) => matches(g, 'trial') && g.trials.length > 0);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
@@ -432,6 +469,9 @@ function Cases({
                 Начислено {rub(g.amount)}
               </span>
             )}
+            {!!g.warnings?.length && (
+              <span className="ml-2 text-warning-400">До порога · {g.warnings.length}</span>
+            )}
             {g.trials.length > 0 && (
               <span className="ml-2 text-error-400">Триалы · {g.trials.length}</span>
             )}
@@ -459,7 +499,13 @@ function Cases({
                   {date(a.created)} МСК {a.telegram && ' · Telegram'} {a.email && ' · Email'}
                 </p>
                 <p className={a.eligible ? 'text-error-400' : 'text-dark-300'}>
-                  {a.reason || (a.eligible ? 'Кандидат на блокировку' : 'До порога')}
+                  {a.trial_rank && 'Триал №' + a.trial_rank + ' · '}
+                  {a.reason ||
+                    (a.eligible
+                      ? 'Кандидат на блокировку'
+                      : a.warn_due
+                        ? 'Ступень предупреждения'
+                        : 'До порога')}
                 </p>
                 {a.inviter && (
                   <p className={a.linked ? 'text-warning-400' : ''}>

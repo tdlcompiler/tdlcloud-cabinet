@@ -198,6 +198,11 @@ export default function AdminPromocodes() {
                         {t('admin.promocodes.stats.inactive')}
                       </span>
                     )}
+                    {promo.one_per_hwid && (
+                      <span className="rounded bg-accent-500/10 px-2 py-1 text-xs text-accent-300">
+                        Один раз на HWID
+                      </span>
+                    )}
                     {promo.first_purchase_only && (
                       <span className="rounded bg-warning-500/20 px-2 py-0.5 text-xs text-warning-400">
                         {t('admin.promocodes.firstPurchase')}

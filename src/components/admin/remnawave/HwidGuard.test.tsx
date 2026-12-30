@@ -13,6 +13,7 @@ const data = {
   policy: {
     mode: 'manual',
     threshold: 3,
+    warn_before: false,
     interval: 60,
     alerts: true,
     channel: 'fallback',
@@ -167,4 +168,21 @@ it('hides quiet groups and can review and restore a historical payment', async (
   fireEvent.click(screen.getByText('Проверено'));
   fireEvent.click(await screen.findByText('…111'));
   expect(screen.getByText('Вернуть на проверку')).toBeTruthy();
+});
+
+it('prepares trial protection, then only requests a preview', async () => {
+  fireEvent.click(await screen.findByText('Правила и тексты'));
+  fireEvent.click(screen.getByText('2-й триал предупредить, с 3-го блокировать'));
+  expect(api.post).not.toHaveBeenCalled();
+  api.post.mockResolvedValueOnce({
+    data: { token: 'x', text: 'Проверка', ids: [2, 3], blocks: [3] },
+  });
+  fireEvent.click(screen.getByText('Проверить и посмотреть'));
+  await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+  expect(api.post.mock.calls[0][1].policy).toEqual({
+    ...data.policy,
+    mode: 'block',
+    channel: 'both',
+    warn_before: true,
+  });
 });
