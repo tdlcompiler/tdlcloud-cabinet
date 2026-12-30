@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import ReferralPromoBanner from '../components/ReferralPromoBanner';
 import { referralApi, type ReferralEarning } from '../api/referral';
 import type { ReferralDaysTargetOption, ReferralTerms } from '../types';
 import { usePlatform } from '../platform';
@@ -550,7 +551,9 @@ export default function Referral() {
 
     return (
       <div className="bento-card">
-        <h2 className="mb-4 text-lg font-semibold text-dark-100">{t('referral.terms.title')}</h2>
+        <h2 className="mb-4 text-lg font-semibold text-dark-100">
+          {t(info?.promo ? 'referral.promoStandard' : 'referral.terms.title')}
+        </h2>
         <div className={`grid grid-cols-2 gap-4 ${gridCols}`}>
           <StatCard
             label={t('referral.terms.commission')}
@@ -583,7 +586,7 @@ export default function Referral() {
         </div>
       </div>
     );
-  }, [terms, t, formatAmount, formatPositive, currencySymbol]);
+  }, [terms, info?.promo, t, formatAmount, formatPositive, currencySymbol]);
 
   const copyLink = async (link: string, type: 'cabinet' | 'bot') => {
     if (!link) return;
@@ -606,11 +609,24 @@ export default function Referral() {
     // the user forwards to a friend; a wrong number here is a promise made in their
     // name. The bot's own invite was fixed the same way.
     const botName = branding?.name || import.meta.env.VITE_APP_NAME || 'Cabinet';
-    const shareText = isLevelsScheme
-      ? terms?.referee_bonus_description
-        ? t('referral.shareMessageBonus', { bonus: terms.referee_bonus_description, botName })
-        : t('referral.shareMessagePlain', { botName })
-      : t('referral.shareMessage', { percent: info?.commission_percent || 0, botName });
+    const promo = info?.promo;
+    const now = Date.now();
+    const shareText =
+      promo &&
+      terms &&
+      terms.first_topup_bonus_kopeks > 0 &&
+      now >= Date.parse(promo.starts_at) &&
+      now < Date.parse(promo.ends_at)
+        ? t('referral.promoShare', {
+            botName,
+            bonus: formatWithCurrency(terms.first_topup_bonus_rubles),
+            minimum: formatWithCurrency(terms.minimum_topup_rubles),
+          })
+        : isLevelsScheme
+          ? terms?.referee_bonus_description
+            ? t('referral.shareMessageBonus', { bonus: terms.referee_bonus_description, botName })
+            : t('referral.shareMessagePlain', { botName })
+          : t('referral.shareMessage', { percent: info?.commission_percent || 0, botName });
 
     if (navigator.share) {
       navigator
@@ -668,6 +684,8 @@ export default function Referral() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold text-dark-50 sm:text-3xl">{t('referral.title')}</h1>
+
+      <ReferralPromoBanner promo={info?.promo} />
 
       {/* Stats Cards */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">

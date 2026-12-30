@@ -480,7 +480,17 @@ export interface PaymentMethod {
 }
 
 // Referral types
+export interface ReferralPromo {
+  starts_at: string;
+  ends_at: string;
+  min_topup_kopeks: number;
+  base_bonus_kopeks: number;
+  first_commission_percent?: number | null;
+  inviter_bonus_kopeks: number;
+}
+
 export interface ReferralInfo {
+  promo?: ReferralPromo | null;
   referral_code: string;
   referral_link: string;
   bot_referral_link?: string;

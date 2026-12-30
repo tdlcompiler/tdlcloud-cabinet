@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { useQueries, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
+import ReferralPromoBanner from '../components/ReferralPromoBanner';
 import { useAuthStore } from '../store/auth';
 import { displayName } from '../utils/displayName';
 import { useBlockingStore } from '../store/blocking';
@@ -325,6 +326,8 @@ export default function Dashboard() {
           )}
         </div>
       </div>
+
+      <ReferralPromoBanner promo={referralInfo?.promo} compact />
 
       {/* Pending Gift Activations */}
       {pendingGifts && pendingGifts.length > 0 && <PendingGiftCard gifts={pendingGifts} />}
