@@ -172,7 +172,7 @@ it('hides quiet groups and can review and restore a historical payment', async (
 
 it('prepares trial protection, then only requests a preview', async () => {
   fireEvent.click(await screen.findByText('Правила и тексты'));
-  fireEvent.click(screen.getByText('2-й триал предупредить, с 3-го блокировать'));
+  fireEvent.click(screen.getByText('2-й аккаунт предупредить, с 3-го блокировать'));
   expect(api.post).not.toHaveBeenCalled();
   api.post.mockResolvedValueOnce({
     data: { token: 'x', text: 'Проверка', ids: [2, 3], blocks: [3] },
@@ -185,4 +185,55 @@ it('prepares trial protection, then only requests a preview', async () => {
     channel: 'both',
     warn_before: true,
   });
+});
+
+it('shows a paid-to-trial transition without implying a block', async () => {
+  const base = {
+    name: 'User',
+    created: '2026-12-12T00:00:00Z',
+    eligible: false,
+    codes: [],
+    earned: 0,
+    linked: false,
+  };
+  api.post.mockResolvedValueOnce({
+    data: {
+      ...data,
+      groups: [
+        {
+          key: 'change',
+          device: '…DEAD',
+          amount: 0,
+          repeated: {},
+          trials: [],
+          transitions: 1,
+          rewards: [],
+          accounts: [
+            {
+              ...base,
+              id: 11,
+              account_rank: 1,
+              reason: 'Есть история платной подписки',
+              subscription: { label: 'Платная подписка истекла', end: '2026-12-10T21:54:00Z' },
+            },
+            {
+              ...base,
+              id: 12,
+              account_rank: 2,
+              subscription: { label: 'Триал активен до', end: '2027-01-03T00:00:00Z' },
+              transition: { source: 11, ended: '2026-12-10T21:54:00Z' },
+            },
+          ],
+        },
+      ],
+    },
+  });
+  fireEvent.click(await screen.findByText('Проверить сейчас'));
+  fireEvent.click(await screen.findByRole('button', { name: /Платная → триал/ }));
+  fireEvent.click(screen.getByText('…DEAD'));
+  expect(screen.getByText(/Платная подписка истекла.*00:54/)).toBeTruthy();
+  expect(screen.getByText(/Триал активен до.*03:00/)).toBeTruthy();
+  expect(screen.getByText(/Без автоблокировки · Есть история/)).toBeTruthy();
+  expect(screen.getByText('#11').getAttribute('href')).toBe('/admin/users/11');
+  expect(screen.queryByText('Блокировать')).toBeNull();
 });

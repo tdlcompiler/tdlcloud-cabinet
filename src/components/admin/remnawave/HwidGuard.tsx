@@ -41,7 +41,10 @@ interface Account {
   rank: number;
   created: string;
   warn_due?: boolean;
-  trial_rank?: number | null;
+  account_rank?: number | null;
+  status?: string;
+  subscription?: { label: string; end: string | null };
+  transition?: { source: number; ended: string } | null;
   eligible: boolean;
   reason: string;
   telegram: boolean;
@@ -62,6 +65,7 @@ interface Group {
   marker: string;
   amount: number;
   repeated: Record<string, number[]>;
+  transitions?: number;
   warnings?: number[];
   trials: number[];
   rewards: { id: number; source: number | null; owner: number; friend: number; amount: number }[];
@@ -207,7 +211,7 @@ function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => vo
                 (form.elements.namedItem(name) as HTMLInputElement).checked = true;
             }}
           >
-            2-й триал предупредить, с 3-го блокировать
+            2-й аккаунт предупредить, с 3-го блокировать
           </button>
         </div>
         <div className="grid gap-2 sm:grid-cols-3">
@@ -259,9 +263,9 @@ function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => vo
           </label>
         </div>
         <p className="text-dark-300">
-          Считаем по дате регистрации только аккаунты с триалом на этом устройстве, включая истёкшие
-          триалы. Плативших пользователей, администраторов и исключения пропускаем. Блокируем только
-          активный триал. Группы с неизвестными участниками защищены.
+          Считаем аккаунты по дате регистрации, включая платные подписки и истёкшие триалы.
+          Администраторов и исключения пропускаем. Блокируем только активный триал без оплат. Группы
+          с неизвестными участниками защищены.
         </p>
         <label hidden={mode !== 'block'}>
           <input
@@ -270,7 +274,7 @@ function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => vo
             name="warn_before"
             defaultChecked={p.warn_before}
           />
-          За один триал до порога однократно отправить предупреждение. При пороге 2 первый аккаунт
+          За один аккаунт до порога однократно отправить предупреждение. При пороге 2 первый аккаунт
           не уведомляем.
         </label>
         {mode === 'block' && (
@@ -367,6 +371,7 @@ function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => vo
 const categories = {
   queue: 'На проверку',
   trial: 'Триалы',
+  switch: 'Платная → триал',
   referral: 'Начисления',
   promo: 'Промокоды',
   done: 'Проверено',
@@ -379,7 +384,14 @@ function matches(g: Group, category: Category) {
   const trial = g.trials.length > 0 || !!g.warnings?.length;
   const referral = g.amount > 0;
   const promo = Object.keys(g.repeated).length > 0;
-  return { trial, referral, promo, done: false, queue: trial || referral || promo }[category];
+  return {
+    trial,
+    switch: !!g.transitions,
+    referral,
+    promo,
+    done: false,
+    queue: trial || referral || promo || !!g.transitions,
+  }[category];
 }
 function Cases({
   groups,
@@ -469,6 +481,9 @@ function Cases({
                 Начислено {rub(g.amount)}
               </span>
             )}
+            {!!g.transitions && (
+              <span className="ml-2 text-warning-400">Платная → триал · {g.transitions}</span>
+            )}
             {!!g.warnings?.length && (
               <span className="ml-2 text-warning-400">До порога · {g.warnings.length}</span>
             )}
@@ -493,19 +508,38 @@ function Cases({
             >
               <div className="min-w-0 space-y-1 break-words">
                 <Link to={`/admin/users/${a.id}`} className="font-medium text-accent-400">
-                  {a.rank}. {a.name} · #{a.id}
+                  {a.account_rank === null
+                    ? 'Вне подсчёта'
+                    : 'Аккаунт №' + (a.account_rank ?? a.rank)}{' '}
+                  · {a.name} · #{a.id}
                 </Link>
                 <p className="text-dark-300">
                   {date(a.created)} МСК {a.telegram && ' · Telegram'} {a.email && ' · Email'}
                 </p>
+                {a.status === 'blocked' && <p className="text-error-400">Аккаунт заблокирован</p>}
+                {a.subscription && (
+                  <p className="text-dark-100">
+                    {a.subscription.label}
+                    {a.subscription.end && ' ' + date(a.subscription.end) + ' МСК'}
+                  </p>
+                )}
+                {a.transition && (
+                  <p className="text-warning-400">
+                    Платная → триал · у{' '}
+                    <Link className="underline" to={`/admin/users/${a.transition.source}`}>
+                      #{a.transition.source}
+                    </Link>{' '}
+                    подписка истекла {date(a.transition.ended)} МСК
+                  </p>
+                )}
                 <p className={a.eligible ? 'text-error-400' : 'text-dark-300'}>
-                  {a.trial_rank && 'Триал №' + a.trial_rank + ' · '}
-                  {a.reason ||
-                    (a.eligible
+                  {a.reason
+                    ? 'Без автоблокировки · ' + a.reason
+                    : a.eligible
                       ? 'Кандидат на блокировку'
                       : a.warn_due
                         ? 'Ступень предупреждения'
-                        : 'До порога')}
+                        : 'До порога'}
                 </p>
                 {a.inviter && (
                   <p className={a.linked ? 'text-warning-400' : ''}>
