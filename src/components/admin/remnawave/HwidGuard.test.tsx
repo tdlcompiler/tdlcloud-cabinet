@@ -49,7 +49,7 @@ it('editing a default warning never turns on automation or sends messages', asyn
   api.post.mockResolvedValueOnce({
     data: { token: 'abc', text: 'Сохранить?', ids: [], blocks: [] },
   });
-  fireEvent.click(screen.getByText('Проверить и сохранить'));
+  fireEvent.click(screen.getByText('Проверить и посмотреть'));
   await screen.findByText('Сохранить?');
   expect(api.post).toHaveBeenCalledTimes(1);
   expect(api.post.mock.calls[0][1]).toEqual({
@@ -106,4 +106,26 @@ it('shows linked accounts and requires explicit confirmation', async () => {
   fireEvent.click(screen.getByText('Подтвердить'));
   await waitFor(() => expect(api.post.mock.calls[2][0]).toMatch(/confirm\/xyz$/));
   await screen.findByText('Готово');
+});
+
+it('previews both formatted notices without sending or trusting arbitrary markup', async () => {
+  fireEvent.click(await screen.findByText('Правила и тексты'));
+  api.post.mockResolvedValueOnce({
+    data: {
+      token: 'abc',
+      text: 'Сохранить?',
+      ids: [],
+      blocks: [],
+      messages: {
+        Предупреждение: '<b>Важно</b><img src=x>',
+        Блокировка: '<a href="https://t.me/tdlcloud">Поддержка</a>',
+      },
+    },
+  });
+  fireEvent.click(screen.getByText('Проверить и посмотреть'));
+  expect((await screen.findByText('Важно')).tagName).toBe('B');
+  fireEvent.click(screen.getByText('Почта'));
+  expect(screen.getByText('Поддержка').getAttribute('href')).toBe('https://t.me/tdlcloud');
+  expect(document.querySelector('dialog img')).toBeNull();
+  expect(api.post).toHaveBeenCalledTimes(1);
 });

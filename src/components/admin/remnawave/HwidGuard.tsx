@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify';
 import { useState, useRef } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -56,6 +57,7 @@ interface Group {
   rewards: { id: number; source: number; owner: number; friend: number; amount: number }[];
 }
 interface Preview {
+  messages?: Record<string, string>;
   token: string;
   text: string;
   ids: number[];
@@ -82,6 +84,44 @@ const date = (v: string) =>
 const secondary = 'btn-secondary inline-flex items-center justify-center gap-2 text-sm';
 const small = 'rounded-lg bg-dark-700/50 px-3 py-2 text-sm text-dark-200 hover:bg-dark-700';
 const danger = 'rounded-lg bg-error-500/10 px-3 py-2 text-sm text-error-400 hover:bg-error-500/20';
+
+function NoticePreview({ messages }: { messages: Record<string, string> }) {
+  const [email, setEmail] = useState(false);
+  if (!Object.keys(messages).length) return null;
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center gap-2 text-sm">
+        <strong className="mr-auto">Предпросмотр</strong>
+        {['Telegram', 'Почта'].map((name, i) => (
+          <button
+            type="button"
+            key={name}
+            aria-pressed={email === Boolean(i)}
+            className="rounded-lg px-3 py-1.5 aria-pressed:bg-primary-500/20 aria-pressed:text-primary-300"
+            onClick={() => setEmail(Boolean(i))}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      {Object.entries(messages).map(([title, body]) => (
+        <div key={title}>
+          <div className="mb-1 text-xs text-dark-300">{title}</div>
+          <div
+            className={`whitespace-pre-wrap break-words p-4 text-sm leading-relaxed [&_a]:underline [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:border-primary-400 [&_blockquote]:pl-3 ${email ? 'rounded bg-white font-[Arial] text-gray-900 [&_a]:text-blue-700' : 'rounded-2xl rounded-bl-sm bg-dark-800 [&_a]:text-primary-300'}`}
+            dangerouslySetInnerHTML={{
+              __html: DOMPurify.sanitize(body, {
+                ALLOWED_TAGS: ['b', 'i', 'u', 's', 'code', 'blockquote', 'a'],
+                ALLOWED_ATTR: ['href'],
+                ALLOWED_URI_REGEXP: /^https?:\/\//i,
+              }),
+            }}
+          />
+        </div>
+      ))}
+    </section>
+  );
+}
 
 function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => void }) {
   const [mode, setMode] = useState(p.mode);
@@ -236,7 +276,13 @@ function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => vo
         </div>
         <p className="text-dark-300">
           Пишем только на подтверждённые адреса. Заблокированный получает текст блокировки,
-          остальные выбранные аккаунты — предупреждение. Используйте обычный текст без HTML.
+          остальные выбранные аккаунты — предупреждение. Поддерживаются обычный текст и HTML.
+          <span className="mt-2 block text-dark-300">
+            {'Теги: b, i, u, s, code, blockquote. Пример ссылки'}
+          </span>
+          <code className="block break-all text-xs text-primary-400">
+            {'<a href="https://law.tdlcloud.ru/terms">Публичная оферта</a>'}
+          </code>
         </p>
         {(['warning', 'blocked'] as const).map((field) => (
           <label key={field} className="block">
@@ -252,7 +298,7 @@ function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => vo
         ))}
       </section>
       <button type="submit" className="btn-primary">
-        Проверить и сохранить
+        Проверить и посмотреть
       </button>
     </form>
   );
@@ -587,6 +633,7 @@ export default function HwidGuard() {
         {pending && (
           <>
             <p className="whitespace-pre-wrap break-words text-sm">{pending.text}</p>
+            {pending.messages && <NoticePreview messages={pending.messages} />}
             {pending.blocks.length > 0 && (
               <p className="text-sm text-error-400">Блокировка · {pending.blocks.join(', ')}</p>
             )}
