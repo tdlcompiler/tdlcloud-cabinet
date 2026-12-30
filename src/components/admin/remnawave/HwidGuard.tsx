@@ -292,7 +292,7 @@ function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => vo
         </label>
         <label className="flex items-center gap-2">
           <input type="checkbox" name="alerts" defaultChecked={p.alerts} />
-          Сообщать администраторам о новых совпадениях в Telegram при фоновой проверке
+          Сообщать в админ-канал только об отправленных предупреждениях и блокировках
         </label>
       </section>
       <section className="card space-y-4">
