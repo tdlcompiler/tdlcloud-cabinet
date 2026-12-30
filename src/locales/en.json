@@ -3097,6 +3097,28 @@
       }
     },
     "broadcasts": {
+      "plan": {
+        "when": "Delivery time",
+        "now": "Now",
+        "later": "Schedule",
+        "date": "Date",
+        "time": "Moscow time",
+        "hint": "Recipients are selected at delivery time.",
+        "both": "Telegram and email are scheduled separately.",
+        "future": "Choose a future date and time in Moscow.",
+        "scheduled": "Scheduled",
+        "list": "Schedule",
+        "all": "All broadcasts",
+        "empty": "No scheduled broadcasts",
+        "edit": "Edit broadcast",
+        "save": "Save changes",
+        "changed": "This broadcast has changed or is unavailable. Refresh the list before retrying.",
+        "attached": "Attachment saved",
+        "changeAudience": "Change audience",
+        "cancel": "Cancel delivery",
+        "confirm": "Cancel this broadcast?",
+        "keep": "Keep"
+      },
       "captionLimit": "Media captions allow up to 1024 characters, excluding HTML markup.",
       "captionTooLong": "The caption exceeds 1024 characters. Shorten it or remove the attachment to send up to 4000 characters.",
       "partialSend": "Telegram broadcast #{{id}} has been created. Email broadcast creation was not confirmed: {{error}}. Check the history before retrying; do not resend Telegram.",

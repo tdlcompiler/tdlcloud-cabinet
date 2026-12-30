@@ -9,5 +9,6 @@ export function isBroadcastInFlight(status: string | undefined): boolean {
 
 /** Интервал поллинга для react-query: пока идёт доставка — 3 секунды, иначе не опрашиваем. */
 export function broadcastPollInterval(status: string | undefined): number | false {
+  if (status === 'scheduled') return 15000;
   return isBroadcastInFlight(status) ? 3000 : false;
 }

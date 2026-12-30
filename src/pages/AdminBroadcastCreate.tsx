@@ -4,9 +4,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
   adminBroadcastsApi,
+  type Broadcast,
   type CombinedBroadcastCreateRequest,
   type CustomBroadcastButton,
 } from '../api/adminBroadcasts';
+import BroadcastTiming from '../components/broadcasts/BroadcastTiming';
+import { moscowInput, moscowInstant } from '../utils/broadcastTime';
+import { LuCalendarCheck } from 'react-icons/lu';
 import { getErrorMessage } from '../utils/subscriptionHelpers';
 import { telegramCaptionLength } from '../utils/telegramCaptionLength';
 import { AdminBackButton } from '../components/admin';
@@ -35,58 +39,112 @@ function parseEmailUserParam(value: string | null): number | null {
 }
 
 export default function AdminBroadcastCreate() {
+  const [params] = useSearchParams();
+  const id = params.get('edit');
+  if (id === null) return <BroadcastForm />;
+  return <ScheduleEditor key={id} id={Number(id)} />;
+}
+
+function ScheduleEditor({ id }: { id: number }) {
+  const { t } = useTranslation();
+  const { data, isLoading } = useQuery({
+    queryKey: ['admin', 'broadcasts', 'schedule-editor', id],
+    queryFn: () => adminBroadcastsApi.get(id),
+    enabled: Number.isSafeInteger(id) && id > 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  if (isLoading) return <div className="card">{t('common.loading')}</div>;
+  if (data?.status !== 'scheduled' || !data.scheduled_at) {
+    return (
+      <div className="card flex items-center gap-3">
+        <AdminBackButton to="/admin/broadcasts" />
+        {t('admin.broadcasts.plan.changed')}
+      </div>
+    );
+  }
+  return <BroadcastForm initial={data} />;
+}
+
+function BroadcastForm({ initial }: { initial?: Broadcast }) {
+  // Pin the original version so a background refetch can't overwrite someone else's edit.
+  const [draft] = useState(initial);
+  const [schedule, setSchedule] = useState<string | null>(() =>
+    draft?.scheduled_at ? moscowInput(draft.scheduled_at) : null,
+  );
+  const [legacyTarget, setLegacyTarget] = useState(
+    draft && !draft.audience ? draft.target_type : null,
+  );
+  const requestId = useRef<string | null>(null);
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [searchParams] = useSearchParams();
   const location = useLocation();
-  const presetEmailUserId = parseEmailUserParam(searchParams.get('email_user'));
+  const presetEmailUserId = draft ? null : parseEmailUserParam(searchParams.get('email_user'));
   // Почту кладёт в state карточка пользователя; после перезагрузки остаётся только id.
   const presetEmailUserLabel =
     (location.state as { emailUserLabel?: string } | null)?.emailUserLabel ?? null;
 
   // Channel toggles (both can be enabled)
-  const [telegramEnabled, setTelegramEnabled] = useState(presetEmailUserId === null);
-  const [emailEnabled, setEmailEnabled] = useState(presetEmailUserId !== null);
+  const [telegramEnabled, setTelegramEnabled] = useState(
+    draft ? draft.channel === 'telegram' : presetEmailUserId === null,
+  );
+  const [emailEnabled, setEmailEnabled] = useState(
+    draft ? draft.channel === 'email' : presetEmailUserId !== null,
+  );
 
   // Separate audiences per channel, as in the existing form.
-  const [telegramAudience, setTelegramAudience] = useState(emptyAudience);
+  const [telegramAudience, setTelegramAudience] = useState(
+    () => (draft?.channel === 'telegram' && draft.audience) || emptyAudience(),
+  );
   const [emailAudience, setEmailAudience] = useState(() =>
-    presetEmailUserId === null
-      ? emptyAudience()
-      : {
-          conditions: [
-            {
-              field: 'email_user',
-              operator: 'eq' as const,
-              value: String(presetEmailUserId),
-              label: presetEmailUserLabel ?? `#${presetEmailUserId}`,
-              join: null,
-            },
-          ],
-        },
+    draft?.channel === 'email' && draft.audience
+      ? draft.audience
+      : presetEmailUserId === null
+        ? emptyAudience()
+        : {
+            conditions: [
+              {
+                field: 'email_user',
+                operator: 'eq' as const,
+                value: String(presetEmailUserId),
+                label: presetEmailUserLabel ?? `#${presetEmailUserId}`,
+                join: null,
+              },
+            ],
+          },
   );
 
   // Broadcast category (system/news/promo)
-  const [category, setCategory] = useState<'system' | 'news' | 'promo'>('system');
+  const [category, setCategory] = useState<'system' | 'news' | 'promo'>(
+    draft?.category ?? 'system',
+  );
 
   // Telegram-specific state
-  const [messageText, setMessageText] = useState('');
+  const [messageText, setMessageText] = useState(draft?.message_text ?? '');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [telegramSentId, setTelegramSentId] = useState<number | null>(null);
   const captionLength = useMemo(() => telegramCaptionLength(messageText), [messageText]);
-  const [selectedButtons, setSelectedButtons] = useState<string[]>(['home']);
-  const [customButtons, setCustomButtons] = useState<CustomBroadcastButton[]>([]);
+  const [selectedButtons, setSelectedButtons] = useState<string[]>(
+    draft?.selected_buttons ?? ['home'],
+  );
+  const [customButtons, setCustomButtons] = useState<CustomBroadcastButton[]>(
+    draft?.custom_buttons ?? [],
+  );
   const [isAddingCustomButton, setIsAddingCustomButton] = useState(false);
   const [newButtonLabel, setNewButtonLabel] = useState('');
   const [newButtonActionType, setNewButtonActionType] = useState<'callback' | 'url'>('callback');
   const [newButtonActionValue, setNewButtonActionValue] = useState('');
   const [newButtonEmojiId, setNewButtonEmojiId] = useState('');
   const [mediaFile, setMediaFile] = useState<File | null>(null);
-  const [mediaType, setMediaType] = useState<'photo' | 'video' | 'document'>('photo');
+  const [mediaType, setMediaType] = useState<'photo' | 'video' | 'document'>(
+    (draft?.media_type as 'photo' | 'video' | 'document') ?? 'photo',
+  );
   const [mediaPreview, setMediaPreview] = useState<string | null>(null);
-  const [uploadedFileId, setUploadedFileId] = useState<string | null>(null);
+  const [uploadedFileId, setUploadedFileId] = useState<string | null>(draft?.media_file_id ?? null);
+  const hasMedia = !!(mediaFile || uploadedFileId);
   const [isUploading, setIsUploading] = useState(false);
   const mediaPreviewRef = useRef<string | null>(null);
 
@@ -98,8 +156,8 @@ export default function AdminBroadcastCreate() {
   }, []);
 
   // Email-specific state
-  const [emailSubject, setEmailSubject] = useState('');
-  const [emailContent, setEmailContent] = useState('');
+  const [emailSubject, setEmailSubject] = useState(draft?.email_subject ?? '');
+  const [emailContent, setEmailContent] = useState(draft?.email_html_content ?? '');
 
   // Submitting state for dual send
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -292,17 +350,17 @@ export default function AdminBroadcastCreate() {
     setCustomButtons((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const captionTooLong = !!mediaFile && captionLength > 1024;
+  const captionTooLong = hasMedia && captionLength > 1024;
 
   // Validate form
   const isTelegramValid =
     telegramEnabled &&
-    isAudienceComplete(telegramAudience) &&
+    (!!legacyTarget || isAudienceComplete(telegramAudience)) &&
     messageText.trim().length > 0 &&
     !captionTooLong;
   const isEmailValid =
     emailEnabled &&
-    isAudienceComplete(emailAudience) &&
+    (!!legacyTarget || isAudienceComplete(emailAudience)) &&
     emailSubject.trim().length > 0 &&
     emailContent.trim().length > 0;
 
@@ -320,59 +378,61 @@ export default function AdminBroadcastCreate() {
     if (!isValid || telegramSentId !== null) return;
     setSubmitError(null);
 
-    // Single channel — use existing createMutation with navigation to detail
-    if (telegramEnabled && !emailEnabled) {
-      const data: CombinedBroadcastCreateRequest = {
-        channel: 'telegram',
-        audience: telegramAudience,
-        message_text: messageText,
-        selected_buttons: selectedButtons,
-        custom_buttons: customButtons.length > 0 ? customButtons : undefined,
-        category,
-      };
-      if (uploadedFileId) {
-        data.media = { type: mediaType, file_id: uploadedFileId };
+    const telegramData: CombinedBroadcastCreateRequest = {
+      channel: 'telegram',
+      category,
+      message_text: messageText,
+      ...(legacyTarget ? { target: legacyTarget } : { audience: telegramAudience }),
+      selected_buttons: selectedButtons,
+      custom_buttons: customButtons.length ? customButtons : undefined,
+      ...(uploadedFileId ? { media: { type: mediaType, file_id: uploadedFileId } } : {}),
+    };
+    const emailData: CombinedBroadcastCreateRequest = {
+      channel: 'email',
+      category,
+      email_subject: emailSubject,
+      email_html_content: emailContent,
+      ...(legacyTarget ? { target: legacyTarget } : { audience: emailAudience }),
+    };
+    const messages = [
+      ...(telegramEnabled ? [telegramData] : []),
+      ...(emailEnabled ? [emailData] : []),
+    ];
+    if (schedule !== null || draft) {
+      const instant = schedule && moscowInstant(schedule);
+      if (!instant || Date.parse(instant) <= Date.now()) {
+        setSubmitError(t('admin.broadcasts.plan.future'));
+        return;
       }
-      createMutation.mutate(data);
+      setIsSubmitting(true);
+      try {
+        requestId.current ??= crypto.randomUUID();
+        const saved = draft
+          ? [await adminBroadcastsApi.editSchedule(draft, instant, messages[0])]
+          : await adminBroadcastsApi.schedule(requestId.current, instant, messages);
+        queryClient.invalidateQueries({ queryKey: ['admin', 'broadcasts'] });
+        navigate(
+          saved.length === 1 ? `/admin/broadcasts/${saved[0].id}` : '/admin/broadcasts?scheduled=1',
+        );
+      } catch (error) {
+        setSubmitError(
+          (error as { response?: { status: number } }).response?.status === 409
+            ? t('admin.broadcasts.plan.changed')
+            : getErrorMessage(error),
+        );
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+    if (!bothChannels) {
+      createMutation.mutate(messages[0]);
       return;
     }
 
-    if (emailEnabled && !telegramEnabled) {
-      const data: CombinedBroadcastCreateRequest = {
-        channel: 'email',
-        audience: emailAudience,
-        email_subject: emailSubject,
-        email_html_content: emailContent,
-        category,
-      };
-      createMutation.mutate(data);
-      return;
-    }
-
-    // Both channels — two sequential requests, navigate to list
     setIsSubmitting(true);
     let sentTelegramId: number | null = null;
     try {
-      const telegramData: CombinedBroadcastCreateRequest = {
-        channel: 'telegram',
-        audience: telegramAudience,
-        message_text: messageText,
-        selected_buttons: selectedButtons,
-        custom_buttons: customButtons.length > 0 ? customButtons : undefined,
-        category,
-      };
-      if (uploadedFileId) {
-        telegramData.media = { type: mediaType, file_id: uploadedFileId };
-      }
-
-      const emailData: CombinedBroadcastCreateRequest = {
-        channel: 'email',
-        audience: emailAudience,
-        email_subject: emailSubject,
-        email_html_content: emailContent,
-        category,
-      };
-
       const telegramResult = await adminBroadcastsApi.createCombined(telegramData);
       sentTelegramId = telegramResult.id;
       setTelegramSentId(sentTelegramId);
@@ -406,7 +466,9 @@ export default function AdminBroadcastCreate() {
             <BroadcastIcon className="h-6 w-6" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-dark-100">{t('admin.broadcasts.create')}</h1>
+            <h1 className="text-xl font-bold text-dark-100">
+              {t(draft ? 'admin.broadcasts.plan.edit' : 'admin.broadcasts.create')}
+            </h1>
             <p className="text-sm text-dark-400">{t('admin.broadcasts.subtitle')}</p>
           </div>
         </div>
@@ -419,6 +481,7 @@ export default function AdminBroadcastCreate() {
         </label>
         <div className="flex gap-3">
           <button
+            disabled={!!draft}
             onClick={handleToggleTelegram}
             className={`flex flex-1 items-center justify-center gap-2 rounded-lg border p-4 transition-all ${
               telegramEnabled
@@ -430,6 +493,7 @@ export default function AdminBroadcastCreate() {
             <span className="font-medium">{t('admin.broadcasts.enableTelegram')}</span>
           </button>
           <button
+            disabled={!!draft}
             onClick={handleToggleEmail}
             className={`flex flex-1 items-center justify-center gap-2 rounded-lg border p-4 transition-all ${
               emailEnabled
@@ -479,6 +543,23 @@ export default function AdminBroadcastCreate() {
         </div>
       </div>
 
+      {legacyTarget && (
+        <div className="card flex flex-wrap items-center justify-between gap-3">
+          <span>
+            {t('admin.broadcasts.filter')} ·{' '}
+            {(filtersData &&
+              [
+                ...filtersData.filters,
+                ...filtersData.custom_filters,
+                ...filtersData.tariff_filters,
+              ].find((f) => f.key === legacyTarget)?.label) ||
+              legacyTarget}
+          </span>
+          <button className="btn-secondary" onClick={() => setLegacyTarget(null)}>
+            {t('admin.broadcasts.plan.changeAudience')}
+          </button>
+        </div>
+      )}
       {/* Telegram section */}
       {telegramEnabled && (
         <div className="card space-y-6">
@@ -497,22 +578,24 @@ export default function AdminBroadcastCreate() {
           </div>
 
           {/* Telegram filter selection */}
-          <BroadcastAudienceEditor
-            channel="telegram"
-            category={category}
-            audience={telegramAudience}
-            onChange={setTelegramAudience}
-            filters={
-              filtersData
-                ? [
-                    ...filtersData.filters,
-                    ...filtersData.tariff_filters,
-                    ...filtersData.custom_filters,
-                  ]
-                : []
-            }
-            isLoading={filtersLoading}
-          />
+          {!legacyTarget && (
+            <BroadcastAudienceEditor
+              channel="telegram"
+              category={category}
+              audience={telegramAudience}
+              onChange={setTelegramAudience}
+              filters={
+                filtersData
+                  ? [
+                      ...filtersData.filters,
+                      ...filtersData.tariff_filters,
+                      ...filtersData.custom_filters,
+                    ]
+                  : []
+              }
+              isLoading={filtersLoading}
+            />
+          )}
 
           {/* Message text */}
           <div>
@@ -524,15 +607,15 @@ export default function AdminBroadcastCreate() {
               onChange={(e) => setMessageText(e.target.value)}
               placeholder={t('admin.broadcasts.messageTextPlaceholder')}
               aria-invalid={captionTooLong}
-              aria-describedby={mediaFile ? 'broadcast-caption-help' : undefined}
+              aria-describedby={hasMedia ? 'broadcast-caption-help' : undefined}
               rows={6}
               maxLength={4000}
               className="input min-h-[150px] resize-y"
             />
             <div className="mt-1 text-right text-xs text-dark-400">
-              {mediaFile ? `${captionLength}/1024` : `${messageText.length}/4000`}
+              {hasMedia ? `${captionLength}/1024` : `${messageText.length}/4000`}
             </div>
-            {mediaFile && (
+            {hasMedia && (
               <p
                 id="broadcast-caption-help"
                 role={captionTooLong ? 'alert' : undefined}
@@ -552,7 +635,7 @@ export default function AdminBroadcastCreate() {
             <label className="mb-2 block text-sm font-medium text-dark-300">
               {t('admin.broadcasts.media')}
             </label>
-            {mediaFile ? (
+            {hasMedia ? (
               <div className="rounded-lg border border-dark-700 bg-dark-800 p-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -560,9 +643,11 @@ export default function AdminBroadcastCreate() {
                     {mediaType === 'video' && <VideoIcon />}
                     {mediaType === 'document' && <DocumentIcon />}
                     <div>
-                      <p className="text-sm text-dark-100">{mediaFile.name}</p>
+                      <p className="text-sm text-dark-100">
+                        {mediaFile?.name ?? t('admin.broadcasts.plan.attached')}
+                      </p>
                       <p className="text-xs text-dark-400">
-                        {(mediaFile.size / 1024 / 1024).toFixed(2)} MB
+                        {mediaFile && `${(mediaFile.size / 1024 / 1024).toFixed(2)} MB`}
                       </p>
                     </div>
                   </div>
@@ -777,23 +862,25 @@ export default function AdminBroadcastCreate() {
           </div>
 
           {/* Email filter selection */}
-          <BroadcastAudienceEditor
-            channel="email"
-            category={category}
-            audience={emailAudience}
-            onChange={setEmailAudience}
-            filters={[
-              ...(emailFiltersData?.filters || []),
-              ...(emailFiltersData?.promo_group_filters || []),
-              ...(emailTariffsData?.tariffs.map((tariff) => ({
-                key: tariff.filter_key,
-                label: tariff.name,
-                tariff_id: tariff.id,
-                count: tariff.active_users_count,
-              })) || []),
-            ]}
-            isLoading={emailFiltersLoading || emailTariffsLoading}
-          />
+          {!legacyTarget && (
+            <BroadcastAudienceEditor
+              channel="email"
+              category={category}
+              audience={emailAudience}
+              onChange={setEmailAudience}
+              filters={[
+                ...(emailFiltersData?.filters || []),
+                ...(emailFiltersData?.promo_group_filters || []),
+                ...(emailTariffsData?.tariffs.map((tariff) => ({
+                  key: tariff.filter_key,
+                  label: tariff.name,
+                  tariff_id: tariff.id,
+                  count: tariff.active_users_count,
+                })) || []),
+              ]}
+              isLoading={emailFiltersLoading || emailTariffsLoading}
+            />
+          )}
 
           {/* Email subject */}
           <div>
@@ -844,6 +931,13 @@ export default function AdminBroadcastCreate() {
         </div>
       )}
 
+      <BroadcastTiming
+        value={schedule}
+        onChange={setSchedule}
+        editing={!!draft}
+        disabled={isPending}
+        both={bothChannels}
+      />
       {submitError && (
         <p role="alert" className="break-words text-sm text-error-400">
           {submitError}
@@ -858,11 +952,29 @@ export default function AdminBroadcastCreate() {
           </button>
           <button
             onClick={handleSubmit}
-            disabled={!isValid || isPending || isUploading || telegramSentId !== null}
+            disabled={
+              !isValid ||
+              (schedule !== null && !moscowInstant(schedule)) ||
+              isPending ||
+              isUploading ||
+              telegramSentId !== null
+            }
             className="btn-primary flex items-center gap-2"
           >
-            {isPending ? <RefreshIcon /> : <BroadcastIcon className="h-6 w-6" />}
-            {t('admin.broadcasts.send')}
+            {isPending ? (
+              <RefreshIcon />
+            ) : schedule !== null ? (
+              <LuCalendarCheck />
+            ) : (
+              <BroadcastIcon className="h-6 w-6" />
+            )}
+            {t(
+              draft
+                ? 'admin.broadcasts.plan.save'
+                : schedule !== null
+                  ? 'admin.broadcasts.plan.later'
+                  : 'admin.broadcasts.send',
+            )}
           </button>
         </div>
       </div>

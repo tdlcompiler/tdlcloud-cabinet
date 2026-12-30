@@ -134,7 +134,12 @@ export interface Broadcast {
   sent_count: number;
   failed_count: number;
   blocked_count: number;
+  scheduled_at?: string | null;
+  schedule_version: number;
+  selected_buttons?: string[];
+  custom_buttons?: CustomBroadcastButton[];
   status:
+    | 'scheduled'
     | 'queued'
     | 'in_progress'
     | 'completed'
@@ -282,10 +287,49 @@ export const adminBroadcastsApi = {
     return response.data;
   },
 
+  schedule: async (
+    request_id: string,
+    scheduled_at: string,
+    messages: CombinedBroadcastCreateRequest[],
+  ) => {
+    const { data } = await apiClient.post<Broadcast[]>('/cabinet/admin/broadcasts/schedule', {
+      request_id,
+      scheduled_at,
+      messages,
+    });
+    return data;
+  },
+
+  editSchedule: async (
+    row: Broadcast,
+    scheduled_at: string,
+    message: CombinedBroadcastCreateRequest,
+  ) => {
+    const { data } = await apiClient.put<Broadcast>(
+      `/cabinet/admin/broadcasts/${row.id}/schedule`,
+      {
+        version: row.schedule_version,
+        scheduled_at,
+        message,
+      },
+    );
+    return data;
+  },
+
+  cancelSchedule: async (row: Broadcast) => {
+    const { data } = await apiClient.delete<Broadcast>(
+      `/cabinet/admin/broadcasts/${row.id}/schedule`,
+      {
+        params: { version: row.schedule_version },
+      },
+    );
+    return data;
+  },
+
   // Get list of broadcasts
-  list: async (limit = 20, offset = 0): Promise<BroadcastListResponse> => {
+  list: async (limit = 20, offset = 0, scheduled = false): Promise<BroadcastListResponse> => {
     const response = await apiClient.get<BroadcastListResponse>('/cabinet/admin/broadcasts', {
-      params: { limit, offset },
+      params: { limit, offset, scheduled },
     });
     return response.data;
   },

@@ -1,3 +1,7 @@
+import { useState } from 'react';
+import { LuCalendarClock, LuPencil } from 'react-icons/lu';
+import { usePermissionStore } from '@/store/permissions';
+import { moscowLabel } from '../utils/broadcastTime';
 import { useParams, useNavigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -103,6 +107,17 @@ export default function AdminBroadcastDetail() {
     },
   });
 
+  const canSend = usePermissionStore((state) => state.hasPermission('broadcasts:send'));
+  const [confirmVersion, setConfirmVersion] = useState<number | null>(null);
+  const cancel = useMutation({
+    mutationFn: adminBroadcastsApi.cancelSchedule,
+    onSuccess: (data) => {
+      queryClient.setQueryData(['admin', 'broadcasts', 'detail', data.id], data);
+      queryClient.invalidateQueries({ queryKey: ['admin', 'broadcasts'] });
+    },
+    onError: () => refetch(),
+  });
+
   const isRunning = broadcast && isBroadcastInFlight(broadcast.status);
 
   if (!broadcastId || Number.isNaN(broadcastId)) {
@@ -159,15 +174,78 @@ export default function AdminBroadcastDetail() {
         </button>
       </div>
 
-      {/* Progress + stats */}
-      <BroadcastDeliveryStats
-        status={broadcast.status}
-        progressPercent={broadcast.progress_percent}
-        totalCount={broadcast.total_count}
-        sentCount={broadcast.sent_count}
-        blockedCount={broadcast.blocked_count}
-        failedCount={broadcast.failed_count}
-      />
+      {cancel.isError && (
+        <p role="alert" className="text-sm text-error-400">
+          {t('admin.broadcasts.plan.changed')}
+        </p>
+      )}
+      {broadcast.status === 'scheduled' && broadcast.scheduled_at ? (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-accent-500/25 bg-accent-500/5 p-5">
+          <div className="flex items-center gap-3">
+            <LuCalendarClock className="size-6 shrink-0 text-accent-400" />
+            <div>
+              <p className="font-semibold tabular-nums text-dark-100" dir="ltr">
+                {moscowLabel(broadcast.scheduled_at)}
+              </p>
+              <p className="text-sm text-dark-400">{t('admin.broadcasts.plan.hint')}</p>
+            </div>
+          </div>
+          {canSend && (
+            <div className="flex flex-wrap items-center gap-2">
+              {confirmVersion === broadcast.schedule_version ? (
+                <>
+                  <span className="text-sm text-dark-200">
+                    {t('admin.broadcasts.plan.confirm')}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={cancel.isPending}
+                    onClick={() => setConfirmVersion(null)}
+                  >
+                    {t('admin.broadcasts.plan.keep')}
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-xl bg-error-500/15 px-4 py-2 text-sm text-error-400"
+                    disabled={cancel.isPending}
+                    onClick={() => cancel.mutate(broadcast)}
+                  >
+                    {t('admin.broadcasts.plan.cancel')}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn-secondary inline-flex items-center gap-2"
+                    onClick={() => navigate(`/admin/broadcasts/create?edit=${broadcast.id}`)}
+                  >
+                    <LuPencil />
+                    {t('admin.broadcasts.plan.edit')}
+                  </button>
+                  <button
+                    type="button"
+                    className="px-3 py-2 text-sm text-error-400"
+                    onClick={() => setConfirmVersion(broadcast.schedule_version)}
+                  >
+                    {t('admin.broadcasts.plan.cancel')}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        <BroadcastDeliveryStats
+          status={broadcast.status}
+          progressPercent={broadcast.progress_percent}
+          totalCount={broadcast.total_count}
+          sentCount={broadcast.sent_count}
+          blockedCount={broadcast.blocked_count}
+          failedCount={broadcast.failed_count}
+        />
+      )}
 
       {/* Target */}
       <div className="rounded-xl border border-dark-700 bg-dark-800/50 p-4">

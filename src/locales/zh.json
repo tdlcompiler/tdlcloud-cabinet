@@ -2258,6 +2258,28 @@
       }
     },
     "broadcasts": {
+      "plan": {
+        "when": "发送时间",
+        "now": "立即",
+        "later": "定时发送",
+        "date": "日期",
+        "time": "莫斯科时间",
+        "hint": "发送时确定收件人。",
+        "both": "Telegram 和邮件分别安排。",
+        "future": "请选择未来的莫斯科日期和时间。",
+        "scheduled": "已安排",
+        "list": "发送计划",
+        "all": "所有群发",
+        "empty": "暂无定时群发",
+        "edit": "编辑群发",
+        "save": "保存更改",
+        "changed": "群发已更改或不可用，请刷新列表后重试。",
+        "attached": "已保存附件",
+        "changeAudience": "更改受众",
+        "cancel": "取消发送",
+        "confirm": "取消本次群发？",
+        "keep": "保留"
+      },
       "captionLimit": "媒体说明最多可包含 1024 个字符，不计 HTML 标记。",
       "captionTooLong": "说明超过 1024 个字符。请缩短文字，或移除附件以发送最多 4000 个字符。",
       "partialSend": "Telegram 群发 #{{id}} 已创建。邮件群发创建状态未确认：{{error}}。重试前请检查历史记录，无需重复发送 Telegram。",

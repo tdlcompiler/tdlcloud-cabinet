@@ -4,6 +4,11 @@ import { BanIcon, SendIcon, UsersIcon, XCircleIcon } from '@/components/icons';
 import { isBroadcastInFlight } from '../../utils/broadcastStatus';
 
 const statusConfig: Record<string, { bg: string; text: string; labelKey: string }> = {
+  scheduled: {
+    bg: 'bg-accent-500/15',
+    text: 'text-accent-400',
+    labelKey: 'admin.broadcasts.plan.scheduled',
+  },
   queued: {
     bg: 'bg-warning-500/20',
     text: 'text-warning-400',

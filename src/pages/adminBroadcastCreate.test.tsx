@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlatformProvider } from '@/platform/PlatformProvider';
 // Load the page during collection: cold module transformation is not part of a UI assertion.
+import { moscowInstant, moscowInput } from '../utils/broadcastTime';
 import AdminBroadcastCreate from './AdminBroadcastCreate';
 
 /**
@@ -35,6 +36,9 @@ const api = vi.hoisted(() => ({
   previewEmail: vi.fn(),
   previewAudience: vi.fn(),
   createCombined: vi.fn(),
+  get: vi.fn(),
+  schedule: vi.fn(),
+  editSchedule: vi.fn(),
 }));
 
 vi.mock('../api/adminBroadcasts', async (importOriginal) => {
@@ -248,4 +252,61 @@ it('при частичном успехе двух каналов не отпр
   expect(send.disabled).toBe(true);
   fireEvent.click(send);
   expect(api.createCombined).toHaveBeenCalledTimes(2);
+});
+
+describe('Broadcast schedule', () => {
+  it('converts Moscow midnight independently of device time', () => {
+    expect(moscowInstant('2027-01-01T00:00')).toBe('2026-12-31T21:00:00.000Z');
+    expect(moscowInput('2026-12-31T21:00:00Z')).toBe('2027-01-01T00:00');
+    expect(moscowInstant('2027-02-29T10:00')).toBeNull();
+  });
+
+  it('schedules without sending immediately', async () => {
+    api.schedule.mockResolvedValue([{ id: 8 }]);
+    await renderPage('/admin/broadcasts/create?email_user=42');
+    fireEvent.change(
+      await screen.findByPlaceholderText('admin.broadcasts.emailSubjectPlaceholder'),
+      {
+        target: { value: 'Subject' },
+      },
+    );
+    fireEvent.change(screen.getByPlaceholderText('admin.broadcasts.emailContentPlaceholder'), {
+      target: { value: 'Body' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'admin.broadcasts.plan.later' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'admin.broadcasts.plan.later' })[1]);
+    await screen.findByText('detail');
+    expect(api.schedule).toHaveBeenCalledWith(expect.any(String), expect.stringMatching(/Z$/), [
+      expect.objectContaining({
+        channel: 'email',
+        email_subject: 'Subject',
+        email_html_content: 'Body',
+      }),
+    ]);
+    expect(api.createCombined).not.toHaveBeenCalled();
+  });
+
+  it('preserves bot target and version on edit', async () => {
+    const draft = {
+      id: 8,
+      channel: 'telegram',
+      category: 'system',
+      status: 'scheduled',
+      scheduled_at: '2098-12-31T21:00:00.000Z',
+      schedule_version: 4,
+      target_type: 'active',
+      message_text: 'Test',
+    };
+    api.get.mockResolvedValue(draft);
+    await renderPage('/admin/broadcasts/create?edit=8');
+    api.editSchedule.mockResolvedValue(draft);
+    fireEvent.click(await screen.findByRole('button', { name: 'admin.broadcasts.plan.save' }));
+    await screen.findByText('detail');
+    expect(api.editSchedule).toHaveBeenCalledWith(
+      draft,
+      draft.scheduled_at,
+      expect.objectContaining({ target: 'active', message_text: 'Test' }),
+    );
+    expect(api.createCombined).not.toHaveBeenCalled();
+  });
 });
