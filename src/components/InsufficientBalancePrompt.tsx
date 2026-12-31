@@ -45,7 +45,7 @@ export default function InsufficientBalancePrompt({
       }
     }
     const params = new URLSearchParams();
-    params.set('amount', String(Math.ceil(missingRubles)));
+    params.set('amount', String(missingRubles));
     params.set('returnTo', location.pathname);
     navigate(`/balance/top-up?${params.toString()}`);
   };

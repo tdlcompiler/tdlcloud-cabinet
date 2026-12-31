@@ -1082,6 +1082,7 @@
     "paymentEmailInvalid": "Enter a valid payment email.",
     "paymentRange": "From {{min}} to {{max}}",
     "title": "Balance",
+    "debtNotice": "You owe {{debt}}. Top-ups cover this amount first. Your current subscription end date stays the same.",
     "currentBalance": "Current Balance",
     "topUp": "Top Up",
     "topUpBalance": "Top Up Balance",

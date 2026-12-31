@@ -1,3 +1,4 @@
+import { BalanceDebtNotice } from '../components/BalanceDebtNotice';
 import { uiLocale } from '@/utils/uiLocale';
 import { useState, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -192,6 +193,7 @@ export default function Balance() {
             {formatAmount(balanceData?.balance_rubles || 0)}
             <span className="ml-2 text-2xl text-dark-400">{currencySymbol}</span>
           </div>
+          <BalanceDebtNotice balanceRubles={balanceData?.balance_rubles ?? 0} />
         </Card>
       </motion.div>
 

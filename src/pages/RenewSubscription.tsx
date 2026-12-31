@@ -1,3 +1,4 @@
+import { BalanceDebtNotice } from '../components/BalanceDebtNotice';
 import { getLocalizedApiErrorMessage } from '../utils/api-error-display';
 import { isUncertainPurchaseOutcome } from '@/utils/api-error';
 import { useEffect, useState } from 'react';
@@ -161,6 +162,7 @@ export default function RenewSubscription() {
         </span>
       </div>
 
+      <BalanceDebtNotice balanceRubles={balanceKopeks / 100} />
       {/* Daily subscriptions use daily billing, not period renewal. */}
       {subscription?.is_daily && !subscription.is_trial ? (
         <section

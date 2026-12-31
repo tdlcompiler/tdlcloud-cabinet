@@ -1034,6 +1034,7 @@
     "paymentEmailInvalid": "请输入有效的支付邮箱。",
     "paymentRange": "从 {{min}} 至 {{max}}",
     "title": "余额",
+    "debtNotice": "欠款 {{debt}}。充值将优先偿还欠款，当前订阅到期日不变。",
     "currentBalance": "当前余额",
     "topUp": "充值",
     "topUpBalance": "充值余额",

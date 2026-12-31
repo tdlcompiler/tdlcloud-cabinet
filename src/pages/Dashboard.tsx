@@ -1,3 +1,4 @@
+import { BalanceDebtNotice } from '../components/BalanceDebtNotice';
 import { getLocalizedApiErrorMessage } from '../utils/api-error-display';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useQueries, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -449,6 +450,7 @@ export default function Dashboard() {
       {/* Promo Offers */}
       <PromoOffersSection />
 
+      <BalanceDebtNotice balanceRubles={balanceData?.balance_rubles ?? 0} />
       {/* Stats Grid */}
       <StatsGrid
         balanceRubles={balanceData?.balance_rubles || 0}

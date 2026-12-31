@@ -61,6 +61,7 @@ vi.mock('../api/balance', () => ({
 vi.mock('../utils/openPaymentUrl', () => ({ openPaymentUrl: vi.fn() }));
 import { openPaymentUrl } from '../utils/openPaymentUrl';
 import TopUpAmount from './TopUpAmount';
+import { BalanceDebtNotice } from '../components/BalanceDebtNotice';
 import { balanceApi } from '../api/balance';
 import { loadTopUpPendingInfo } from '../utils/topUpStorage';
 
@@ -320,4 +321,26 @@ it('пока загружаются сохранённые способы, кн�
   const button = await screen.findByRole('button', { name: 'balance.topUpByAmount' });
   expect(button.hasAttribute('disabled')).toBe(true);
   expect(button.className).toContain('cursor-not-allowed');
+});
+
+it('сохраняет копейки при пополнении на стоимость продления с долгом', async () => {
+  createTopUp.mockResolvedValue({
+    payment_id: '6',
+    payment_url: 'https://pay.cashera.cash/x',
+    amount_kopeks: 26366,
+    amount_rubles: 263.66,
+    status: 'pending',
+    expires_at: null,
+  });
+  renderPage('/balance/top-up/cashera?amount=263.66');
+  expect(await screen.findByDisplayValue('263.66')).toBeTruthy();
+  await submit();
+  await waitFor(() => expect(createTopUp.mock.calls[0]?.[0]).toBe(26366));
+});
+
+it('показывает пояснение только до погашения долга', () => {
+  const view = render(<BalanceDebtNotice balanceRubles={-63.66} />);
+  expect(screen.getByText('balance.debtNotice')).toBeTruthy();
+  view.rerender(<BalanceDebtNotice balanceRubles={0} />);
+  expect(screen.queryByText('balance.debtNotice')).toBeNull();
 });

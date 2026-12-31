@@ -170,7 +170,8 @@ export default function TopUpAmount() {
   const getInitialAmount = (): string => {
     if (!initialAmountRubles || initialAmountRubles <= 0) return '';
     const converted = convertAmount(initialAmountRubles);
-    return targetCurrency === 'IRR' || targetCurrency === 'RUB'
+    if (targetCurrency === 'RUB') return String(initialAmountRubles);
+    return targetCurrency === 'IRR'
       ? Math.ceil(converted).toString()
       : converted.toFixed(2);
   };
@@ -682,6 +683,7 @@ export default function TopUpAmount() {
               id="top-up-amount"
               ref={inputRef}
               type="number"
+              step="0.01"
               inputMode="decimal"
               enterKeyHint="done"
               value={amount}
