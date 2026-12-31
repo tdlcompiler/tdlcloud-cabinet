@@ -237,3 +237,48 @@ it('shows a paid-to-trial transition without implying a block', async () => {
   expect(screen.getByText('#11').getAttribute('href')).toBe('/admin/users/11');
   expect(screen.queryByText('Блокировать')).toBeNull();
 });
+
+it('keeps extended trials in manual review without trial actions', async () => {
+  api.post.mockResolvedValueOnce({
+    data: {
+      ...data,
+      groups: [
+        {
+          key: 'extended',
+          device: '…7776',
+          amount: 0,
+          repeated: {},
+          trials: [],
+          manual: 1,
+          rewards: [],
+          accounts: [
+            {
+              id: 7776,
+              name: 'User',
+              created: '2026-11-10T21:53:00Z',
+              eligible: false,
+              codes: [],
+              earned: 0,
+              reason: 'Триал на ручной проверке',
+              extensions: [
+                {
+                  subscription_id: 6926,
+                  reason: 'Источник продления неизвестен',
+                  expected: '2026-11-13T21:53:00Z',
+                  end: '2027-01-10T07:28:08Z',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  fireEvent.click(await screen.findByText('Проверить сейчас'));
+  expect(await screen.findByText('…7776')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /Продления/ }));
+  fireEvent.click(screen.getByText('…7776'));
+  expect(screen.getByText(/Источник продления неизвестен/)).toBeTruthy();
+  expect(screen.getByText(/Фактически до.*10:28/)).toBeTruthy();
+  expect(screen.queryByText('Блокировать')).toBeNull();
+});

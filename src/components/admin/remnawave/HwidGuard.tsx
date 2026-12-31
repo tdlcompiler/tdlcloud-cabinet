@@ -44,6 +44,7 @@ interface Account {
   account_rank?: number | null;
   status?: string;
   subscription?: { label: string; end: string | null };
+  extensions?: { subscription_id: number; reason: string; expected: string | null; end: string }[];
   transition?: { source: number; ended: string } | null;
   eligible: boolean;
   reason: string;
@@ -65,6 +66,7 @@ interface Group {
   marker: string;
   amount: number;
   repeated: Record<string, number[]>;
+  manual?: number;
   transitions?: number;
   warnings?: number[];
   trials: number[];
@@ -371,6 +373,7 @@ function Settings({ policy: p, save }: { policy: Policy; save: (a: Action) => vo
 const categories = {
   queue: 'На проверку',
   trial: 'Триалы',
+  manual: 'Продления',
   switch: 'Платная → триал',
   referral: 'Начисления',
   promo: 'Промокоды',
@@ -386,11 +389,12 @@ function matches(g: Group, category: Category) {
   const promo = Object.keys(g.repeated).length > 0;
   return {
     trial,
+    manual: !!g.manual,
     switch: !!g.transitions,
     referral,
     promo,
     done: false,
-    queue: trial || referral || promo || !!g.transitions,
+    queue: !!g.manual || trial || referral || promo || !!g.transitions,
   }[category];
 }
 function Cases({
@@ -481,6 +485,9 @@ function Cases({
                 Начислено {rub(g.amount)}
               </span>
             )}
+            {!!g.manual && (
+              <span className="ml-2 text-warning-400">Ручная проверка · {g.manual}</span>
+            )}
             {!!g.transitions && (
               <span className="ml-2 text-warning-400">Платная → триал · {g.transitions}</span>
             )}
@@ -523,6 +530,18 @@ function Cases({
                     {a.subscription.end && ' ' + date(a.subscription.end) + ' МСК'}
                   </p>
                 )}
+                {a.extensions?.map((e) => (
+                  <div key={e.subscription_id} className="my-2 border-l-2 border-warning-400 pl-3">
+                    <p className="text-warning-400">
+                      {e.reason} · #{e.subscription_id}
+                    </p>
+                    {e.expected && <p>По условиям до {date(e.expected)} МСК</p>}
+                    <p>Фактически до {date(e.end)} МСК</p>
+                    <p className="text-dark-300">
+                      Сверьте оплату и историю подписки перед решением.
+                    </p>
+                  </div>
+                ))}
                 {a.transition && (
                   <p className="text-warning-400">
                     Платная → триал · у{' '}
